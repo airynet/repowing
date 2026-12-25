@@ -1,0 +1,14 @@
+[workspace]
+members = ["src/repowing-core", "src/repowing-terminal", "src/repowing-ui"]
+resolver = "3"
+
+[profile.dev]
+debug = 0
+
+# Long, densely highlighted lines make text layout and painting expensive
+# even in a small viewport. Keep application code at the normal dev settings.
+[profile.dev.package.gpui]
+opt-level = 2
+
+[profile.dev.package.gpui-component]
+opt-level = 2

@@ -1,0 +1,28 @@
+1 ICON "repowing.ico"
+
+1 VERSIONINFO
+ FILEVERSION @VERSION@
+ PRODUCTVERSION @VERSION@
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0
+ FILEOS 0x40004L
+ FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "repowing\0"
+            VALUE "FileDescription", "repowing Git Workbench\0"
+            VALUE "FileVersion", "@DISPLAY@\0"
+            VALUE "InternalName", "repowing-desktop\0"
+            VALUE "OriginalFilename", "repowing-desktop.exe\0"
+            VALUE "ProductName", "repowing\0"
+            VALUE "ProductVersion", "@DISPLAY@\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -1,0 +1,26 @@
+# Rust 构建产物
+/target/
+**/*.rs.bk
+*.pdb
+
+# 打包与分发产物
+/dist/
+/release/
+/node_modules/
+/coverage/
+/.local/
+
+# IDE / 编辑器
+.idea/
+.vscode/
+*.iml
+*.swp
+
+# 系统文件
+Thumbs.db
+desktop.ini
+.DS_Store
+.codex
+# 本地临时文件
+*.tmp
+*.log
