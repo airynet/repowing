@@ -12,6 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 pub type GitOutputSink = Box<dyn Fn(GitOutput) + Send + Sync>;
 
 const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -21,6 +24,9 @@ const MAX_LIVE_LINE: usize = 64 * 1024;
 #[derive(Clone, Serialize)]
 pub struct GitOutput {
     pub text: String,
+    // Only application-generated progress may replace the workbench status.
+    #[serde(skip)]
+    pub status: Option<&'static str>,
 }
 
 type RunningTasks = Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>;
@@ -102,7 +108,17 @@ impl GitTask {
 
     pub(super) fn send(&self, text: String) {
         if let Some(output) = &self.output {
-            output(GitOutput { text });
+            output(GitOutput { text, status: None });
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn progress(&self, status: &'static str) {
+        if let Some(output) = &self.output {
+            output(GitOutput {
+                text: status.into(),
+                status: Some(status),
+            });
         }
     }
 }
@@ -231,6 +247,8 @@ fn run_process(
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
+    #[cfg(target_os = "macos")]
+    let _activity = macos::prepare(command);
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

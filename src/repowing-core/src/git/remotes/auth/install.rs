@@ -39,7 +39,7 @@ fn download(dest: &Path, task: &GitTask) -> AppResult<PathBuf> {
     let file = stage.path().join("gcm.tar.gz");
     let (arch, digest) = archive();
     let url = format!("https://github.com/git-ecosystem/git-credential-manager/releases/download/v{VERSION}/gcm-osx-{arch}-{VERSION}.tar.gz");
-    task.send("正在下载 Git Credential Manager…".into());
+    task.progress("正在下载 Git Credential Manager…");
     let mut curl = Command::new("/usr/bin/curl");
     crate::network_proxy::configure(&mut curl, &url);
     curl.args([

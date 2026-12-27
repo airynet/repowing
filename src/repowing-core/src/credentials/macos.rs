@@ -12,7 +12,7 @@ use std::{
 pub(crate) enum Method {
     Saved,
     System,
-    Browser,
+    Manager,
 }
 
 static SESSION: LazyLock<Mutex<HashMap<String, Method>>> = LazyLock::new(Default::default);
@@ -77,7 +77,7 @@ pub(crate) fn manager() -> Option<PathBuf> {
         .find(|path| crate::settings::is_executable(path))
 }
 
-pub(crate) fn browser(command: &mut Command, exe: &Path) {
+pub(crate) fn use_manager(command: &mut Command, exe: &Path, interactive: bool) {
     // Git runs !-helpers through a shell, appending get/store/erase itself.
     let path = exe.to_string_lossy().replace('\'', "'\\''");
     command.args([
@@ -91,6 +91,11 @@ pub(crate) fn browser(command: &mut Command, exe: &Path) {
         &format!("credential.https://github.com.helper=!'{path}'"),
     ]);
     manager_env(command);
+    if !interactive {
+        // Probe the same repository-scoped credential Git will actually use.
+        // GCM's "github list" only checks the host, ignoring useHttpPath.
+        command.env("GCM_INTERACTIVE", "false");
+    }
 }
 
 pub(crate) fn manager_env(command: &mut Command) {
@@ -130,8 +135,8 @@ mod tests {
     fn preferred_method_is_local_to_the_repo_and_remote() {
         let root = tempfile::tempdir().unwrap();
         let url = "https://github.com/team/repo.git";
-        remember(root.path(), url, Method::Browser);
-        assert_eq!(preferred(root.path(), url), Method::Browser);
+        remember(root.path(), url, Method::Manager);
+        assert_eq!(preferred(root.path(), url), Method::Manager);
         assert_eq!(
             preferred(root.path(), "https://github.com/team/other.git"),
             Method::Saved

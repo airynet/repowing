@@ -531,7 +531,7 @@ impl Workbench {
         let task = self.backend.git_tasks.begin(
             Some(id.clone()),
             Some(Box::new(move |event| {
-                let _ = sender.try_send(event.text);
+                let _ = sender.try_send(event);
             })),
         );
         let task = match task {
@@ -544,13 +544,16 @@ impl Workbench {
         };
         self.task_id = Some(id.clone());
         cx.spawn(async move |this, cx| {
-            while let Ok(text) = receiver.recv().await {
+            while let Ok(event) = receiver.recv().await {
                 if this
                     .update(cx, |s, cx| {
                         if s.task_id.as_ref() != Some(&id) {
                             return;
                         }
-                        s.log(&text);
+                        if let Some(status) = event.status {
+                            s.busy = Some(status);
+                        }
+                        s.log(&event.text);
                         cx.notify();
                     })
                     .is_err()
