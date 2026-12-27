@@ -23,7 +23,7 @@ fn refresh_and_view_loads_keep_toolbar_and_drafts_stable(cx: &mut TestAppContext
     };
     app.frame(cx, |w, cx| {
         let before = check(w, cx);
-        w.press("ctrl-r", cx);
+        w.press("secondary-r", cx);
         assert!(app.view.read(cx).view_load.is_some());
         assert_eq!(check(w, cx), before);
     });
@@ -263,13 +263,13 @@ fn focus_refresh_preserves_keyboard_input_after_clean_reload(cx: &mut TestAppCon
     });
     app.frame(cx, |w, cx| {
         assert!(app.view.read(cx).document_focus.contains_focused(w, cx));
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         w.input("still focused", cx);
     });
     app.check(cx, |s, cx| {
         assert_eq!(s.tabs.current().unwrap().text(cx), "still focused")
     });
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     assert_eq!(
         fs::read_to_string(dir.join("base.txt")).unwrap(),
         "still focused"
@@ -455,14 +455,14 @@ fn history_columns_hide_resize_reset_and_keep_selection(cx: &mut TestAppContext)
     ] {
         app.click(cx, id);
         app.frame(cx, |w, cx| {
-            w.press("ctrl-a", cx);
+            w.press("secondary-a", cx);
             w.input(value, cx);
         });
     }
     app.click(cx, "ok");
     app.click(cx, "column-date");
     app.frame(cx, |w, cx| {
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         w.input("95", cx);
     });
     app.click(cx, "ok");
@@ -678,16 +678,27 @@ fn welcome_opens_by_keyboard_and_recent_menu_guards_drafts(cx: &mut TestAppConte
             .update(cx, |v, cx| v.set_value("草稿", w, cx))
     });
     let choose_beta = |cx: &mut TestAppContext| {
-        app.click(cx, "file-menu");
-        app.frame(cx, |w, cx| {
-            let mut menu = w.within("popup-menu");
-            let recent = menu.find_by_label("最近打开");
-            menu.hover(recent.path().last().unwrap().clone(), cx);
-        });
-        app.frame(cx, |w, cx| {
-            let mut menu = w.within(("popup-submenu", 1usize));
-            let beta = menu.find_by_label(&second.to_string_lossy());
-            menu.click(beta.path().last().unwrap().clone(), cx);
+        #[cfg(not(target_os = "macos"))]
+        {
+            app.click(cx, "file-menu");
+            app.frame(cx, |w, cx| {
+                let mut menu = w.within("popup-menu");
+                let recent = menu.find_by_label("最近打开");
+                menu.hover(recent.path().last().unwrap().clone(), cx);
+            });
+            app.frame(cx, |w, cx| {
+                let mut menu = w.within(("popup-submenu", 1usize));
+                let beta = menu.find_by_label(&second.to_string_lossy());
+                menu.click(beta.path().last().unwrap().clone(), cx);
+            });
+        }
+        #[cfg(target_os = "macos")]
+        app.act(cx, |s, w, cx| {
+            s.menu_command(
+                crate::workbench::macos::Command::Recent(repowing_core::git::display_path(&second)),
+                w,
+                cx,
+            )
         });
     };
     choose_beta(cx);

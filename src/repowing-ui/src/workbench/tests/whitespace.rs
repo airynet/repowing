@@ -113,7 +113,7 @@ fn whitespace_search_and_navigation_use_only_the_visible_snapshot(cx: &mut TestA
     let tmp = tempfile::tempdir().unwrap();
     let (app, dir) = setup(tmp.path(), cx);
     open(&app, cx, false);
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     app.input(cx, "diff-query", "a b");
     let count = |cx: &mut TestAppContext, n| {
         app.check(cx, |s, cx| {
@@ -268,7 +268,7 @@ fn whitespace_multifile_and_truncated_views_navigate_without_write_actions(
         app.check(cx, |s, _| {
             assert_eq!(s.tabs.review().unwrap().current_hunk(), 1)
         });
-        app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+        app.frame(cx, |w, cx| w.press("secondary-f", cx));
         app.input(cx, "diff-query", "original");
         app.check(cx, |s, cx| {
             let (_, count, p) = s
@@ -322,7 +322,7 @@ fn whitespace_large_truncated_patch_searches_a_long_line_and_keeps_the_partial_t
         assert_eq!(s.tabs.review().unwrap().shown_hunks(), [(59_982, None)]);
     });
     let filtered = start.elapsed();
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     app.input(cx, "diff-query", "q");
     app.click(cx, "diff-find-prev");
     app.check(cx, |s, cx| {

@@ -98,6 +98,7 @@ impl Workbench {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub(super) fn exit(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.can_close(w, cx) {
             w.remove_window();
@@ -105,6 +106,15 @@ impl Workbench {
     }
 
     pub(super) fn can_close(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.confirm_close(false, w, cx)
+    }
+
+    pub(super) fn confirm_close(
+        &mut self,
+        quitting: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if let Some(label) = self.busy {
             if label != "等待确认" {
                 let warning = format!("暂时无法退出，{label} 请等待任务结束或取消任务。");
@@ -119,7 +129,13 @@ impl Workbench {
         }
         let mut pending = self.pending_drafts(None, cx);
         let running = self.pending_terminals(cx);
-        let title = if running.is_empty() {
+        let title = if cfg!(target_os = "macos") && !quitting {
+            if running.is_empty() {
+                "放弃以下未保存的内容并关闭窗口？"
+            } else {
+                "结束运行中的命令、放弃未保存内容并关闭窗口？"
+            }
+        } else if running.is_empty() {
             "放弃以下未保存的内容并退出？"
         } else {
             "结束运行中的命令、放弃未保存内容并退出？"
@@ -137,10 +153,22 @@ impl Workbench {
         }
         pending.sort_unstable();
         let detail = pending.join("\n");
-        self.confirm_as(ButtonVariant::Danger, title, &detail, w, cx, |s, w, cx| {
-            s.remember_window(w, cx);
-            w.remove_window();
-        });
+        self.confirm_as(
+            ButtonVariant::Danger,
+            title,
+            &detail,
+            w,
+            cx,
+            move |s, w, cx| {
+                s.remember_window(w, cx);
+                #[cfg(target_os = "macos")]
+                if quitting {
+                    macos::quit(cx);
+                    return;
+                }
+                w.remove_window();
+            },
+        );
         false
     }
 

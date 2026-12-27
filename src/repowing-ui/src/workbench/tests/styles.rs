@@ -195,19 +195,35 @@ fn theme_controls_and_menu_geometry_follow_both_modes(cx: &mut TestAppContext) {
                     && q.corner_radii == Corners::all(px(4.)).scale(scale)),
                 "the focused field should only change border color"
             );
-            let logo = w.find("title-logo").bounds();
-            let file = w.find("file-menu").bounds();
-            let repo = w.find("repo-menu").bounds();
-            let view = w.find("view-menu").bounds();
-            assert!(
-                crate::workbench::LOGO
-                    .clone()
-                    .get_render_image(w, cx)
-                    .is_some()
-            );
-            assert_eq!(file.left() - logo.right(), ui::SPACE);
-            assert_eq!(repo.left() - file.right(), px(4.));
-            assert_eq!(view.left() - repo.right(), px(4.));
+            #[cfg(not(target_os = "macos"))]
+            {
+                let logo = w.find("title-logo").bounds();
+                let file = w.find("file-menu").bounds();
+                let repo = w.find("repo-menu").bounds();
+                let view = w.find("view-menu").bounds();
+                assert!(
+                    crate::workbench::LOGO
+                        .clone()
+                        .get_render_image(w, cx)
+                        .is_some()
+                );
+                assert_eq!(file.left() - logo.right(), ui::SPACE);
+                assert_eq!(repo.left() - file.right(), px(4.));
+                assert_eq!(view.left() - repo.right(), px(4.));
+            }
+            #[cfg(target_os = "macos")]
+            {
+                for id in ["title-logo", "file-menu", "repo-menu", "view-menu"] {
+                    assert!(w.try_find(id).is_none());
+                }
+                // The headless GPUI text system substitutes its virtual font.
+                assert_eq!(crate::theme::MONO_FONT, "Menlo");
+                assert_eq!(t.font_family.as_ref(), ".SystemUIFont");
+                assert!(matches!(
+                    t.mono_font_family.as_ref(),
+                    "Menlo" | ".SystemUIFont"
+                ));
+            }
             assert!(w.find("new-branch").visible());
             assert!(w.try_find("head").is_none());
             assert!(app.view.read(cx).filter.focus_handle(cx).is_focused(w));
@@ -247,6 +263,7 @@ fn theme_controls_and_menu_geometry_follow_both_modes(cx: &mut TestAppContext) {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 #[gpui_kit::test]
 fn title_bar_menu_clicks_stay_in_the_app_and_switch_lists(cx: &mut TestAppContext) {
     use gpui_kit::{InputEvent, MouseButton, MouseDownEvent, MouseUpEvent};
@@ -365,7 +382,7 @@ fn form_validation_keeps_the_draft_and_does_not_open_a_second_modal(cx: &mut Tes
     app.frame(cx, |w, cx| {
         assert!(w.try_find(("toast", 1usize)).is_none());
         assert!(w.has_active_dialog(cx));
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         w.input("2020-01-01", cx);
     });
     app.click(cx, "ok");
@@ -403,6 +420,7 @@ fn error_details_are_available_after_the_toast_expires(cx: &mut TestAppContext) 
     });
 }
 
+#[cfg(not(target_os = "macos"))]
 #[gpui_kit::test]
 fn submenus_support_pointer_keyboard_and_dismissal(cx: &mut TestAppContext) {
     let tmp = tempfile::tempdir().unwrap();

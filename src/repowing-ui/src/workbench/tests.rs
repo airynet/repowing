@@ -6,6 +6,8 @@ mod commit_search;
 mod file_history;
 mod files;
 mod line_history;
+#[cfg(target_os = "macos")]
+mod macos;
 mod merge;
 mod navigation;
 mod quick_open;
@@ -181,6 +183,45 @@ fn review_stage_and_commit_in_an_isolated_repository(cx: &mut TestAppContext) {
 use gpui_kit::{App, Context, ElementId, Entity, Window, WindowHandle};
 
 #[gpui_kit::test]
+fn output_can_copy_selected_lines_and_all_logs(cx: &mut TestAppContext) {
+    use gpui_kit::{base::TextSelection, point};
+
+    let tmp = tempfile::tempdir().unwrap();
+    git(tmp.path(), &["init", "-b", "main"]);
+    let app = Session::new(cx, &tmp.path().join("config"), Some(tmp.path()));
+    let logs = "推送失败\nfatal: Authentication failed\n第三行";
+    app.act(cx, |s, _, cx| {
+        s.output = format!("{logs}\n");
+        cx.notify();
+    });
+    app.frame(cx, |w, cx| {
+        let origin = app.view.read(cx).output_scroll.bounds().origin;
+        w.drag(
+            origin + point(px(12.), px(6.)),
+            origin + point(px(310.), px(25.)),
+            cx,
+        );
+        w.press("secondary-c", cx);
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text().as_deref(),
+            Some("推送失败\nfatal: Authentication failed")
+        );
+    });
+    app.click(cx, "copy-logs");
+    app.frame(cx, |_, cx| {
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text().as_deref(),
+            Some(logs)
+        );
+    });
+    app.click(cx, "clear");
+    app.frame(cx, |w, cx| {
+        assert!(!TextSelection::has_selection(w, cx));
+        assert_eq!(w.find("copy-logs").disabled(), Some(true));
+    });
+}
+
+#[gpui_kit::test]
 fn output_follows_new_logs_until_scrolled_up_and_can_resume(cx: &mut TestAppContext) {
     use gpui_kit::{ScrollDelta, point};
 
@@ -292,7 +333,7 @@ impl Session {
     }
 
     fn refresh(&self, cx: &mut TestAppContext) {
-        self.frame(cx, |w, cx| w.press("ctrl-r", cx));
+        self.frame(cx, |w, cx| w.press("secondary-r", cx));
     }
 
     fn act(
@@ -343,11 +384,16 @@ fn initialize_switch_keep_drafts_and_guard_exit(cx: &mut TestAppContext) {
     fs::create_dir(&second).unwrap();
     git(&second, &["init", "-b", "main"]);
     let app = Session::new(cx, &tmp.path().join("config"), None);
-    app.click(cx, "file-menu");
-    app.frame(cx, |w, cx| {
-        assert!(w.find("popup-menu").visible());
-        w.press("escape", cx);
-    });
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.click(cx, "file-menu");
+        app.frame(cx, |w, cx| {
+            assert!(w.find("popup-menu").visible());
+            w.press("escape", cx);
+        });
+    }
+    #[cfg(target_os = "macos")]
+    app.frame(cx, |w, _| assert!(w.try_find("file-menu").is_none()));
     app.click(cx, "initialize");
     app.click(cx, "browse");
     assert!(cx.did_prompt_for_paths());
@@ -569,7 +615,7 @@ impl Session {
     fn input(&self, cx: &mut TestAppContext, id: &'static str, value: &str) {
         self.frame(cx, |w, cx| {
             w.click(id, cx);
-            w.press("ctrl-a", cx);
+            w.press("secondary-a", cx);
             w.input(value, cx);
         });
     }
@@ -1226,10 +1272,21 @@ fn stash_rows_follow_changes_and_remain_accessible_on_a_clean_worktree(cx: &mut 
     app.click(cx, "section/stashes");
     app.frame(cx, |w, _| assert!(w.find(("stash", 0usize)).visible()));
     git(&dir, &["stash", "drop"]);
-    app.click(cx, "repo-menu");
-    app.frame(cx, |w, cx| {
-        w.press("down", cx);
-        w.press("enter", cx);
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.click(cx, "repo-menu");
+        app.frame(cx, |w, cx| {
+            w.press("down", cx);
+            w.press("enter", cx);
+        });
+    }
+    #[cfg(target_os = "macos")]
+    app.act(cx, |s, w, cx| {
+        s.menu_command(
+            crate::workbench::macos::Command::Key(crate::shortcuts::Shortcut::Refresh),
+            w,
+            cx,
+        )
     });
     app.frame(cx, |w, _| assert!(w.try_find("section/stashes").is_none()));
 }
@@ -2225,7 +2282,7 @@ fn remotes_edit_separate_urls_pin_target_and_guard_removal(cx: &mut TestAppConte
     app.input(cx, "remote-name", "mirror");
     app.frame(cx, |w, cx| {
         w.click("remote-push", cx);
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         w.press("backspace", cx);
     });
     app.click(cx, "ok");

@@ -213,7 +213,7 @@ fn commit_search_body_keeps_the_other_query_when_one_is_cleared(cx: &mut TestApp
         .unwrap()
     };
     assert_eq!(spans(cx), [0..3, 8..11]);
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     app.input(cx, "diff-query", "中");
     assert_eq!(spans(cx), [0..3, 8..11, 4..7]);
     filter(&app, cx, "ey", &["base.txt"]);
@@ -241,7 +241,7 @@ fn commit_search_preserves_pasted_leading_and_internal_tabs(cx: &mut TestAppCont
     app.click(cx, "commit-query");
     app.frame(cx, |w, cx| {
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.into()));
-        w.press("ctrl-v", cx);
+        w.press("secondary-v", cx);
         w.press("shift-enter", cx);
     });
     finish(cx);
@@ -335,7 +335,7 @@ fn commit_search_rename_context_deletion_and_independent_find(cx: &mut TestAppCo
     app.check(cx, |s, _| {
         assert_eq!(s.tabs.review().unwrap().current_hunk(), 1)
     });
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     app.input(cx, "diff-query", "unchanged");
     app.click(cx, "diff-find-next");
     filter(&app, cx, "新[abc]", &[after]);

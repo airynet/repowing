@@ -5,6 +5,9 @@ use std::{io::Write, path::Path, process::Command};
 use url::Url;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+#[cfg(target_os = "macos")]
+pub mod macos;
+
 const SERVICE: &str = "app.repowing.desktop.http";
 const LEGACY_SERVICE: &str = "app.reponook.desktop.http";
 const ID_ENV: &str = "REPOWING_ASKPASS_CREDENTIAL";
@@ -41,7 +44,7 @@ fn read(id: &str) -> AppResult<Option<Secret>> {
     }
 }
 
-fn http_url(value: &str) -> Option<Url> {
+pub(crate) fn http_url(value: &str) -> Option<Url> {
     let url = Url::parse(value).ok()?;
     (matches!(url.scheme(), "http" | "https") && url.host_str().is_some()).then_some(url)
 }
@@ -101,9 +104,13 @@ pub fn save(repository: &Path, url: &str, username: String, password: String) ->
         serde_json::to_string(&secret)
             .map_err(|_| AppError::new("无法保存凭据", "凭据编码失败"))?,
     );
-    entry(SERVICE, &credential_id(repository, url))?
+    let id = credential_id(repository, url);
+    entry(SERVICE, &id)?
         .set_password(&value)
-        .map_err(vault_error)
+        .map_err(vault_error)?;
+    #[cfg(target_os = "macos")]
+    macos::reset(&id);
+    Ok(())
 }
 
 pub fn remove(repository: &Path, url: &str) -> AppResult<()> {
@@ -111,6 +118,8 @@ pub fn remove(repository: &Path, url: &str) -> AppResult<()> {
         return Ok(());
     }
     let id = credential_id(repository, url);
+    #[cfg(target_os = "macos")]
+    macos::reset(&id);
     // Clear the fallback first so removing a credential cannot revive an old one.
     for service in [LEGACY_SERVICE, SERVICE] {
         match entry(service, &id)?.delete_credential() {

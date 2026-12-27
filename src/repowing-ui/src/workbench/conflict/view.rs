@@ -51,15 +51,27 @@ impl Workbench {
                     .tooltip(move |w, cx| Tooltip::new(path.clone()).build(w, cx)),
             )
             .child(
-                tool("merge-undo", IconName::Undo2, "撤销合并编辑 (Ctrl+Z)")
-                    .disabled(locked || !merge.history.can_undo())
-                    .on_click(cx.listener(|s, _, w, cx| s.merge_history(false, w, cx))),
+                tool(
+                    "merge-undo",
+                    IconName::Undo2,
+                    if cfg!(target_os = "macos") {
+                        "撤销合并编辑 (⌘Z)"
+                    } else {
+                        "撤销合并编辑 (Ctrl+Z)"
+                    },
+                )
+                .disabled(locked || !merge.history.can_undo())
+                .on_click(cx.listener(|s, _, w, cx| s.merge_history(false, w, cx))),
             )
             .child(
                 tool(
                     "merge-redo",
                     IconName::Redo2,
-                    "重做合并编辑 (Ctrl+Shift+Z / Ctrl+Y)",
+                    if cfg!(target_os = "macos") {
+                        "重做合并编辑 (⇧⌘Z)"
+                    } else {
+                        "重做合并编辑 (Ctrl+Shift+Z / Ctrl+Y)"
+                    },
                 )
                 .disabled(locked || !merge.history.can_redo())
                 .on_click(cx.listener(|s, _, w, cx| s.merge_history(true, w, cx))),

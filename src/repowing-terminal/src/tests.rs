@@ -315,3 +315,131 @@ mod windows {
         running.until(id, |event, _| matches!(event, TerminalEvent::Exit { .. }));
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_interactive_shell_reports_cwd_resizes_interrupts_and_exits() {
+    use std::{
+        sync::mpsc::channel,
+        time::{Duration, Instant},
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let child = root.join("中文 ' 目录");
+    std::fs::create_dir(&child).unwrap();
+    assert!(std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status()
+        .unwrap()
+        .success());
+    let (tx, rx) = channel();
+    let state = TerminalState::default();
+    struct Shutdown(TerminalState);
+    impl Drop for Shutdown {
+        fn drop(&mut self) {
+            self.0.shutdown()
+        }
+    }
+    let _guard = Shutdown(state.clone());
+    let id = "mac-test";
+    let info = state
+        .start(
+            root.to_str().unwrap(),
+            id,
+            80,
+            15,
+            Arc::new(move |event| tx.send(event).is_ok()),
+        )
+        .unwrap();
+    assert!(matches!(info.shell.as_str(), "/bin/zsh" | "/bin/bash"));
+    let read = |expect: &str| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut output = Vec::new();
+        loop {
+            let event = rx
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap_or_else(|e| {
+                    panic!("{e:?} {expect}: {:?}", String::from_utf8_lossy(&output))
+                });
+            match event {
+                TerminalEvent::Data { data } => output.extend(data),
+                TerminalEvent::Ready { .. } if expect == "ready" => break,
+                TerminalEvent::Exit { .. } if expect == "exit" => break,
+                TerminalEvent::Error { message } => panic!("{message}"),
+                _ => {}
+            }
+            if !matches!(expect, "ready" | "exit")
+                && String::from_utf8_lossy(&output).contains(expect)
+            {
+                break;
+            }
+        }
+        String::from_utf8_lossy(&output).into_owned()
+    };
+    read("ready");
+    assert_eq!(state.cwd(id).unwrap(), root);
+    state.resize(id, 94, 22).unwrap();
+    state
+        .write(id, "cd \"中文 ' 目录\" && stty size\r")
+        .unwrap();
+    assert!(read("ready").contains("22 94"));
+    assert_eq!(state.cwd(id).unwrap(), child);
+    state
+        .write(id, "sh -c 'printf %s%s START ED; exec sleep 60'\r")
+        .unwrap();
+    read("STARTED");
+    state.write(id, "\x03").unwrap();
+    read("ready");
+    state
+        .write(id, "sh -c 'printf %s%s RUN NING; exec sleep 60'\r")
+        .unwrap();
+    read("RUNNING");
+    state.close(id);
+    read("exit");
+    assert!(state.write(id, "ignored").is_err());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn bash_fallback_emits_a_ready_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (command, name) = mac_shell(&root, "bash-check", false);
+    assert_eq!(name, "/bin/bash");
+    let pair = native_pty_system().openpty(pty_size(80, 25)).unwrap();
+    let mut reader = pair.master.try_clone_reader().unwrap();
+    let mut writer = pair.master.take_writer().unwrap();
+    let mut child = pair.slave.spawn_command(command).unwrap();
+    drop(pair.slave);
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let mut bytes = [0u8; 8192];
+        let mut parser = ShellMarkers::new("bash-check");
+        while let Ok(n) = reader.read(&mut bytes) {
+            if n == 0 {
+                break;
+            }
+            for event in parser.feed(&bytes[..n]) {
+                if let TerminalEvent::Ready { cwd } = event {
+                    let _ = tx.send(PathBuf::from(cwd));
+                }
+            }
+        }
+    });
+    let found = rx.recv_timeout(std::time::Duration::from_secs(10));
+    if found.is_ok() {
+        writer.write_all(b"exit\r").unwrap();
+    }
+    drop(writer);
+    drop(pair.master);
+    let start = std::time::Instant::now();
+    while child.try_wait().unwrap().is_none() {
+        if start.elapsed().as_secs() >= 5 {
+            let _ = child.kill();
+            panic!("Bash failed to exit");
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(found.unwrap(), root);
+}

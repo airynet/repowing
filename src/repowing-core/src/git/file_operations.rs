@@ -145,10 +145,15 @@ pub fn preview_recycle(root: &Path, file: &str, directory: bool) -> AppResult<Re
     })
 }
 
+#[cfg(target_os = "macos")]
+pub const TRASH: &str = "废纸篓";
+#[cfg(not(target_os = "macos"))]
+pub const TRASH: &str = "回收站";
+
 pub fn recycle_confirmed(root: &Path, expected: RecyclePreview) -> AppResult<ActionResult> {
     if preview_recycle(root, &expected.file, expected.directory)? != expected {
         return Err(AppError::new(
-            "项目已变化，请重新确认移入回收站",
+            format!("项目已变化，请重新确认移入{TRASH}"),
             expected.file,
         ));
     }
@@ -160,8 +165,9 @@ pub fn delete_entry(root: &Path, file: &str, directory: bool) -> AppResult<Actio
 }
 
 fn recycle_target(target: &Path) -> AppResult<ActionResult> {
-    recycle(target).map_err(|error| AppError::new("无法移入回收站", error.to_string()))?;
-    Ok(success("已移入回收站"))
+    recycle(target)
+        .map_err(|error| AppError::new(format!("无法移入{TRASH}"), error.to_string()))?;
+    Ok(success(&format!("已移入{TRASH}")))
 }
 
 #[cfg(windows)]

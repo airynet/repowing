@@ -16,7 +16,7 @@ fn shortcuts_dialog_records_conflicts_discard_reset_and_reload(cx: &mut TestAppC
     let app = Session::new(cx, &config, None);
     app.act(cx, Workbench::open_settings);
     app.click(cx, "settings-shortcuts");
-    record(&app, cx, Shortcut::Refresh, "ctrl-o");
+    record(&app, cx, Shortcut::Refresh, "secondary-o");
     app.frame(cx, |w, _| assert!(w.find("shortcut-error").visible()));
     assert!(!cx.did_prompt_for_paths());
     press(&app, cx, "escape");
@@ -43,7 +43,10 @@ fn shortcuts_dialog_records_conflicts_discard_reset_and_reload(cx: &mut TestAppC
     app.click(cx, "settings-shortcuts");
     app.click(cx, "shortcut-reset");
     app.click(cx, "ok");
-    assert_eq!(reload(), "Ctrl+R");
+    assert_eq!(
+        reload(),
+        crate::shortcuts::Shortcuts::default().display(Shortcut::Refresh)
+    );
 }
 
 #[gpui_kit::test]
@@ -58,7 +61,10 @@ fn shortcuts_dialog_save_error_retains_draft(cx: &mut TestAppContext) {
     app.click(cx, "ok");
     app.frame(cx, |w, _| assert!(w.find("settings-error").visible()));
     app.check(cx, |s, _| {
-        assert_eq!(s.prefs.shortcuts.display(Shortcut::QuickOpen), "Ctrl+P")
+        assert_eq!(
+            s.prefs.shortcuts.display(Shortcut::QuickOpen),
+            crate::shortcuts::Shortcuts::default().display(Shortcut::QuickOpen)
+        )
     });
     fs::remove_file(&config).unwrap();
     app.click(cx, "ok");
@@ -90,7 +96,17 @@ fn shortcuts_remap_editor_actions_and_keep_commit_scoped(cx: &mut TestAppContext
     app.click(cx, "ok");
     app.act(cx, |s, w, cx| s.open_file("base.txt".into(), w, cx));
     app.input(cx, "file-editor", "after");
-    for key in ["ctrl-f", "ctrl-h", "ctrl-s", "f7", "ctrl-p"] {
+    for key in [
+        "secondary-f",
+        if cfg!(target_os = "macos") {
+            "cmd-alt-f"
+        } else {
+            "ctrl-h"
+        },
+        "secondary-s",
+        "f7",
+        "secondary-p",
+    ] {
         press(&app, cx, key);
     }
     assert!(app.decision(cx).is_none());
@@ -112,7 +128,7 @@ fn shortcuts_remap_editor_actions_and_keep_commit_scoped(cx: &mut TestAppContext
     press(&app, cx, "f4");
     check_search(cx, true, true);
     app.click(cx, "message");
-    press(&app, cx, "ctrl-enter");
+    press(&app, cx, "secondary-enter");
     assert!(app.decision(cx).is_none());
     press(&app, cx, "f7");
     assert!(app.decision(cx).unwrap().1.contains("提交草稿"));

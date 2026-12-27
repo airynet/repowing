@@ -15,7 +15,14 @@ fn open_document(dir: &Path, cx: &mut TestAppContext, path: &str) -> Session {
     app.act(cx, |s, w, cx| s.open_file(path.into(), w, cx));
     app.frame(cx, |w, cx| {
         w.click("file-editor", cx);
-        w.press("ctrl-home", cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-up"
+            } else {
+                "ctrl-home"
+            },
+            cx,
+        );
     });
     app
 }
@@ -151,7 +158,16 @@ fn line_history_unsaved_insert_replace_and_historical_jump_keep_draft(cx: &mut T
     let app = open_document(&dir, cx, NEW);
     let draft = "inserted\nkeep\nstart\n";
     app.input(cx, "file-editor", draft);
-    app.frame(cx, |w, cx| w.press("ctrl-home", cx));
+    app.frame(cx, |w, cx| {
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-up"
+            } else {
+                "ctrl-home"
+            },
+            cx,
+        )
+    });
     app.click(cx, ("line-history", 1usize));
     app.frame(cx, |w, cx| {
         assert!(w.find("line-new").visible());
@@ -203,7 +219,14 @@ fn line_history_page_through_rename_and_reveal_far_line(cx: &mut TestAppContext)
     let deleted = git(&dir, &["rev-parse", "HEAD~21"]);
     let app = open_document(&dir, cx, NEW);
     app.frame(cx, |w, cx| {
-        w.press("ctrl-end", cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-down"
+            } else {
+                "ctrl-end"
+            },
+            cx,
+        );
         w.press("up", cx);
         w.press("up", cx);
     });
@@ -271,7 +294,14 @@ fn line_history_split_tracks_focus_revision_and_unsaved_rows(cx: &mut TestAppCon
     app.frame(cx, |w, cx| {
         assert!(w.try_find(("line-history", 1usize)).is_none());
         w.click("snapshot-modified", cx);
-        w.press("ctrl-home", cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-up"
+            } else {
+                "ctrl-home"
+            },
+            cx,
+        );
     });
     app.click(cx, ("line-history", 1usize));
     app.frame(cx, |w, cx| {
@@ -296,7 +326,14 @@ fn line_history_split_tracks_focus_revision_and_unsaved_rows(cx: &mut TestAppCon
     });
     app.frame(cx, |w, cx| {
         w.click("file-editor", cx);
-        w.press("ctrl-home", cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-up"
+            } else {
+                "ctrl-home"
+            },
+            cx,
+        );
         w.input("insert\n", cx);
     });
     advance(cx, 150);
@@ -379,7 +416,14 @@ fn line_history_file_comparison_and_multiple_files_use_patch_paths(cx: &mut Test
     });
     app.frame(cx, |w, cx| {
         w.click("snapshot-modified", cx);
-        w.press("ctrl-home", cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-up"
+            } else {
+                "ctrl-home"
+            },
+            cx,
+        );
     });
     app.click(cx, ("line-history", 1usize));
     app.frame(cx, |w, _| {
@@ -440,7 +484,14 @@ fn line_history_stash_uses_the_untracked_parent(cx: &mut TestAppContext) {
     app.click(cx, ("committed", 0usize));
     app.frame(cx, |w, cx| {
         w.click("snapshot-modified", cx);
-        w.press("ctrl-home", cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-up"
+            } else {
+                "ctrl-home"
+            },
+            cx,
+        );
     });
     app.click(cx, ("line-history", 1usize));
     app.frame(cx, |w, _| {

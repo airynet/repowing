@@ -6,7 +6,12 @@ pub(super) struct Target {
     pub prefix: String,
 }
 
-// Keep byte offsets into the original command. Quotes and PowerShell escapes
+#[cfg(target_os = "macos")]
+const ESCAPE: char = '\\';
+#[cfg(not(target_os = "macos"))]
+const ESCAPE: char = '\u{60}';
+
+// Keep byte offsets into the original command. Quotes and shell escapes
 // affect matching, but do not change the suffix after the token being edited.
 fn tokens(line: &str) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
@@ -14,11 +19,14 @@ fn tokens(line: &str) -> Vec<Range<usize>> {
     let mut quote = None;
     let mut iter = line.char_indices().peekable();
     while let Some((i, c)) = iter.next() {
-        if c == '\u{60}' && quote != Some('\'') {
+        if c == ESCAPE && quote != Some('\'') {
             start.get_or_insert(i);
             iter.next();
         } else if quote == Some(c) {
-            if c == '\'' && iter.peek().is_some_and(|(_, ch)| *ch == '\'') {
+            if !cfg!(target_os = "macos")
+                && c == '\''
+                && iter.peek().is_some_and(|(_, ch)| *ch == '\'')
+            {
                 iter.next();
             } else {
                 quote = None;
@@ -48,10 +56,10 @@ fn decode(raw: &str) -> String {
     let mut iter = raw.chars().peekable();
     let mut text = String::new();
     while let Some(ch) = iter.next() {
-        if ch == '\u{60}' && quote != Some('\'') {
+        if ch == ESCAPE && quote != Some('\'') {
             text.push(iter.next().unwrap_or(ch));
         } else if quote == Some(ch) {
-            if ch == '\'' && iter.peek() == Some(&'\'') {
+            if !cfg!(target_os = "macos") && ch == '\'' && iter.peek() == Some(&'\'') {
                 iter.next();
                 text.push(ch);
             } else {
@@ -103,6 +111,20 @@ impl Target {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn quote(value: &str) -> String {
+    if !value.is_empty()
+        && value
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_-./:".contains(c))
+    {
+        value.to_owned()
+    } else {
+        format!("'{}'", value.replace('\'', "'\\''"))
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(super) fn quote(value: &str) -> String {
     if value.is_empty()
         || value
@@ -119,7 +141,7 @@ pub(super) fn quote(value: &str) -> String {
 mod tests {
     use super::{Target, quote};
     #[test]
-    fn powershell_quotes_assignments_and_mid_line_caret() {
+    fn shell_quotes_assignments_and_mid_line_caret() {
         let line = "echo 'a;b' | git restore --source=ma -- file";
         let t = Target::new(line, line.find("ma ").unwrap() + 1);
         assert_eq!(t.words, ["git", "restore", "--source"]);
@@ -131,7 +153,11 @@ mod tests {
             assert_eq!(t.prefix, name);
             assert_eq!(t.words, ["cd"]);
         }
-        let cmd = "Get-Item a\u{60} b";
+        let cmd = if cfg!(target_os = "macos") {
+            r"cat a\ b"
+        } else {
+            "Get-Item a\u{60} b"
+        };
         assert_eq!(Target::new(cmd, cmd.len()).prefix, "a b");
     }
 }

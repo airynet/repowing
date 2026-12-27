@@ -1,15 +1,19 @@
 use std::process::Command;
+#[cfg(target_os = "macos")]
+mod macos;
 
 // libcurl's proxy environment is a fallback: Git's http.<url>.proxy and
 // remote.<name>.proxy (including an explicit empty value) keep their precedence.
 pub fn configure(command: &mut Command, remote: &str) {
     #[cfg(windows)]
     configure_with(command, remote, windows::resolve);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    configure_with(command, remote, macos::resolve);
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = (command, remote); // Other platforms retain their existing Git/environment routing.
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 fn configure_with(
     command: &mut Command,
     remote: &str,
@@ -24,7 +28,7 @@ fn configure_with(
     }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 fn explicit_proxy(command: &Command, scheme: &str) -> bool {
     let scheme_key = format!("{scheme}_proxy");
     [scheme_key.as_str(), "all_proxy"].iter().any(|key| {
@@ -66,7 +70,7 @@ fn select_proxy(server: &str, scheme: &str) -> Option<String> {
     fallback.or(socks)
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "macos", test))]
 fn proxy_url(endpoint: &str, default_scheme: &str) -> Option<String> {
     let value = if endpoint.contains("://") {
         endpoint.to_owned()

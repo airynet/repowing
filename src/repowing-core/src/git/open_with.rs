@@ -6,6 +6,11 @@ mod platform;
 #[cfg(target_os = "macos")]
 #[path = "open_with/macos.rs"]
 mod platform;
+#[cfg(target_os = "macos")]
+pub(super) fn launch_bundle(target: &Path, path: &str) -> AppResult<()> {
+    platform::launch_bundle(target, path)
+}
+
 #[cfg(target_os = "linux")]
 #[path = "open_with/linux.rs"]
 mod platform;
@@ -69,11 +74,7 @@ pub fn open_with_application(root: &Path, file: &str, app: OpenApplication) -> A
             {
                 return Err(AppError::new("请选择 .exe 应用程序", path));
             }
-            #[cfg(target_os = "macos")]
-            if program.is_dir() && program.extension().is_some_and(|ext| ext == "app") {
-                return platform::launch_bundle(&target, &path);
-            }
-            if !program.is_file() {
+            if !crate::settings::valid_editor(program) {
                 return Err(unavailable(&path));
             }
             explorer::launch_application(&path, &target)

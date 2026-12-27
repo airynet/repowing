@@ -1,4 +1,4 @@
-#![cfg(windows)]
+#![cfg(any(windows, target_os = "macos"))]
 
 use base64::engine::general_purpose::STANDARD;
 
@@ -192,7 +192,17 @@ impl Drop for SavedCredential {
 }
 
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "requires Keychain authorization for two separate executables"
+)]
 fn executable_askpass_authenticates_real_http_push_fetch_and_rejects_bad_or_removed_credentials() {
+    let executable = std::env::var_os("REPOWING_TEST_ASKPASS")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_repowing-desktop").into());
+    check_http(executable);
+}
+
+pub fn check_http(executable: std::ffi::OsString) {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path();
     let bare = root.join("repo.git");
@@ -228,8 +238,6 @@ fn executable_askpass_authenticates_real_http_push_fetch_and_rejects_bad_or_remo
             &serde_json::json!({ "username": username, "password": password }).to_string(),
         )
         .unwrap();
-    let executable = std::env::var_os("REPOWING_TEST_ASKPASS")
-        .unwrap_or_else(|| env!("CARGO_BIN_EXE_repowing-desktop").into());
     let request = |args: &[&str]| {
         Command::new("git")
             .arg("-C")
@@ -272,4 +280,119 @@ fn executable_askpass_authenticates_real_http_push_fetch_and_rejects_bad_or_remo
     assert!(!request(&["ls-remote", &server.url]).status.success());
     saved.0.delete_credential().unwrap();
     assert!(!request(&["ls-remote", &server.url]).status.success());
+
+    #[cfg(all(target_os = "macos", not(test)))]
+    check_fallback(&work, &bare, &server.url, username, password);
+}
+
+// Run in the example so that the real askpass process and the caller share
+// a Keychain identity, without requiring access to any personal credentials.
+#[cfg(all(target_os = "macos", not(test)))]
+fn check_fallback(work: &Path, bare: &Path, url: &str, user: &str, password: &str) {
+    use repowing_core::git as backend;
+    let local = |args: &[&str]| check(git(work, args));
+    local(&["remote", "add", "origin", url]);
+    local(&["config", "http.proxy", ""]);
+    local(&["config", "credential.helper", ""]);
+    let helper = format!(
+        "!f() {{ if test \"$1\" = get; then echo get >>helper.log; echo username={user}; echo password={password}; fi; }}; f"
+    );
+    local(&["config", "--add", "credential.helper", &helper]);
+    local(&["commit", "--allow-empty", "-m", "push with fallback"]);
+    let events = Arc::new(std::sync::Mutex::new(String::new()));
+    let captured = events.clone();
+    let task = backend::GitTasks::default()
+        .begin(
+            None,
+            Some(Box::new(move |e| {
+                captured.lock().unwrap().push_str(&e.text)
+            })),
+        )
+        .unwrap();
+    backend::save_credential(
+        work,
+        "origin",
+        true,
+        "old-user".into(),
+        "invalid-test-token".into(),
+    )
+    .unwrap();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        backend::sync_to(work, "push", Some("origin"), Some(&task)).unwrap();
+        assert_eq!(
+            check(git(bare, &["rev-parse", "main"])).stdout,
+            local(&["rev-parse", "HEAD"]).stdout
+        );
+        assert_eq!(
+            backend::remote_credential(work, "origin", true)
+                .unwrap()
+                .username,
+            "old-user"
+        );
+        assert!(events.lock().unwrap().contains("正在尝试 Git 凭据助手"));
+        events.lock().unwrap().clear();
+        backend::sync_to(work, "fetch", None, Some(&task)).unwrap();
+        assert!(!events.lock().unwrap().contains("Authentication failed"));
+        let calls = || std::fs::read_to_string(work.join("helper.log")).unwrap();
+        assert_eq!(calls(), "get\nget\n");
+        backend::save_credential(work, "origin", true, user.into(), password.into()).unwrap();
+        backend::remote_branches_task(work, "origin", Some(&task)).unwrap();
+        assert_eq!(
+            calls(),
+            "get\nget\n",
+            "edited credential must take priority again"
+        );
+        // An external Git client can move the branch between the failed
+        // request and the retry. Never publish the unconfirmed commit.
+        backend::save_credential(
+            work,
+            "origin",
+            true,
+            user.into(),
+            "invalid-test-token".into(),
+        )
+        .unwrap();
+        let repo = work.to_owned();
+        let changed = backend::GitTasks::default()
+            .begin(
+                None,
+                Some(Box::new(move |e| {
+                    if e.text.contains("正在尝试 Git 凭据助手") {
+                        check(git(
+                            &repo,
+                            &["commit", "--allow-empty", "-m", "external change"],
+                        ));
+                    }
+                })),
+            )
+            .unwrap();
+        let err = backend::sync_to(work, "push", Some("origin"), Some(&changed)).unwrap_err();
+        assert!(err.message.contains("提交已变化"));
+        assert_ne!(
+            check(git(bare, &["rev-parse", "main"])).stdout,
+            local(&["rev-parse", "HEAD"]).stdout
+        );
+        assert_eq!(calls(), "get\nget\n");
+
+        let tasks = backend::GitTasks::default();
+        let cancel = tasks.clone();
+        let cancelled = tasks
+            .begin(
+                Some("cancel-retry".into()),
+                Some(Box::new(move |e| {
+                    if e.text.contains("正在尝试 Git 凭据助手") {
+                        cancel.cancel("cancel-retry").unwrap();
+                    }
+                })),
+            )
+            .unwrap();
+        let err = backend::sync_to(work, "push", Some("origin"), Some(&cancelled)).unwrap_err();
+        assert!(err.message.contains("已取消"));
+        assert_eq!(calls(), "get\nget\n");
+        backend::remove_credential(work, "origin", true).unwrap();
+        local(&["config", "--replace-all", "credential.helper", ""]);
+        assert!(backend::sync_to(work, "push", Some("origin"), Some(&task)).is_err());
+    }));
+    backend::remove_credential(work, "origin", true).unwrap();
+    result.unwrap();
 }

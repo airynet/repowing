@@ -42,9 +42,16 @@ fn installed_sequence_editor_folds_only_planned_commits() {
         "core.commentChar=#",
         "-c",
         "rebase.abbreviateCommands=false",
+        // Apple Git 2.37 does not accept --no-update-refs. Override this
+        // invocation's config on newer Git without editing the user's config.
+        #[cfg(target_os = "macos")]
+        "-c",
+        #[cfg(target_os = "macos")]
+        "rebase.updateRefs=false",
         "rebase",
         "--interactive",
         "--no-autostash",
+        #[cfg(not(target_os = "macos"))]
         "--no-update-refs",
         "--no-autosquash",
         "--no-rebase-merges",

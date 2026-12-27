@@ -1,6 +1,8 @@
 use super::*;
 use crate::ui::menu::ContextMenuExt;
 use gpui_kit::component::WindowExt;
+#[cfg(target_os = "macos")]
+use repowing_core::credentials::macos;
 
 pub(super) fn verify_remote(root: &Path, expected: &Remote) -> AppResult<()> {
     if !git::remotes(root)?.contains(expected) {
@@ -136,28 +138,44 @@ impl Workbench {
                 } else {
                     "请先将多个地址拆分为独立远程库"
                 };
-                card = card.child(
-                    h_flex()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(cx.theme().muted_foreground)
-                                .child(label),
-                        )
-                        .child(
-                            v_flex().flex_1().min_w_0().children(
-                                urls.iter()
-                                    .map(|url| div().text_ellipsis().child(url.clone())),
-                            ),
-                        )
-                        .child(
-                            tool((id, i), IconName::KeyRound, tip)
-                                .disabled(busy || urls.len() != 1)
-                                .on_click(cx.listener(move |s, _, w, cx| {
-                                    s.read_credential(target.clone(), push, w, cx)
-                                })),
+                let row = h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(label),
+                    )
+                    .child(
+                        v_flex().flex_1().min_w_0().children(
+                            urls.iter()
+                                .map(|url| div().text_ellipsis().child(url.clone())),
                         ),
+                    );
+                #[cfg(target_os = "macos")]
+                let row = row.when(urls.len() == 1 && macos::github_https(&urls[0]), |row| {
+                    let target = remote.clone();
+                    let id = if push { "github-push" } else { "github-fetch" };
+                    row.child(
+                        ui::button((id, i))
+                            .small()
+                            .ghost()
+                            .label("GitHub 授权")
+                            .tooltip("通过浏览器登录或重新授权")
+                            .disabled(busy)
+                            .on_click(cx.listener(move |s, _, w, cx| {
+                                s.github_login(target.clone(), push, w, cx)
+                            })),
+                    )
+                });
+                card = card.child(
+                    row.child(
+                        tool((id, i), IconName::KeyRound, tip)
+                            .disabled(busy || urls.len() != 1)
+                            .on_click(cx.listener(move |s, _, w, cx| {
+                                s.read_credential(target.clone(), push, w, cx)
+                            })),
+                    ),
                 );
             }
             list = list.child(card);
@@ -288,6 +306,38 @@ impl Workbench {
         );
     }
 
+    #[cfg(target_os = "macos")]
+    fn github_login(&mut self, remote: Remote, push: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let install = !macos::manager_available();
+        let detail = if install {
+            "将从 GitHub 下载 Git Credential Manager，验证后安装到 ~/.local/share/repowing/gcm，再打开浏览器登录。不修改全局 Git 配置。"
+        } else {
+            "将打开浏览器登录 GitHub。授权成功后，当前会话会优先使用该授权，保留已保存的凭据。"
+        };
+        self.confirm(
+            "通过浏览器授权 GitHub？",
+            detail,
+            w,
+            cx,
+            move |s, w, cx| {
+                let Some(task) = s.begin_task(cx) else { return };
+                s.read(
+                    "正在准备 GitHub 授权…",
+                    w,
+                    cx,
+                    move |root| {
+                        verify_remote(root, &remote)?;
+                        git::github_login(root, &remote.name, push, install, &task)
+                    },
+                    |s, action, _, _| {
+                        s.log(&action.message);
+                        s.notice(Notice::Success, action.message);
+                    },
+                );
+            },
+        );
+    }
+
     fn read_credential(
         &mut self,
         remote: Remote,
@@ -336,20 +386,31 @@ impl Workbench {
                 .placeholder("用户名")
                 .default_value(info.username)
         });
+        #[cfg(target_os = "macos")]
+        let github = macos::github_https(&url);
+        #[cfg(not(target_os = "macos"))]
+        let github = false;
         let password = cx.new(|cx| {
-            InputState::new(w, cx)
-                .masked(true)
-                .placeholder(if info.saved {
-                    "输入新密码或令牌以替换原凭据"
-                } else {
-                    "密码或访问令牌"
-                })
+            InputState::new(w, cx).masked(true).placeholder(if github {
+                "GitHub 个人访问令牌"
+            } else if info.saved {
+                "输入新密码或令牌以替换原凭据"
+            } else {
+                "密码或访问令牌"
+            })
         });
         let owner = cx.weak_entity();
         let description = if info.saved {
             "已有凭据。相同地址共用当前仓库的凭据。"
         } else {
             "尚未保存凭据。保存后将使用系统凭据库。"
+        };
+        let description = if github {
+            format!(
+                "{description} GitHub 不接受账户密码。令牌被拒绝后将依次尝试 Git 凭据助手和浏览器授权。"
+            )
+        } else {
+            description.to_owned()
         };
         let detail = format!("{url}\n当前仓库中使用相同地址的远程库将恢复使用 Git 凭据助手。");
         ui::dialog::open(w, cx, move |dialog, _, _| {
@@ -360,7 +421,7 @@ impl Workbench {
             dialog
                 .width(px(480.))
                 .title(title.clone())
-                .description(description)
+                .description(description.clone())
                 .child(
                     ui::dialog::fields()
                         .child(url.clone())
@@ -406,7 +467,11 @@ impl Workbench {
                         return Self::invalid_field(
                             &owner,
                             &password,
-                            "请输入密码或访问令牌",
+                            if github {
+                                "请输入 GitHub 个人访问令牌"
+                            } else {
+                                "请输入密码或访问令牌"
+                            },
                             w,
                             cx,
                         );

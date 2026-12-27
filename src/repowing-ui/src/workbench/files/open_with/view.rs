@@ -8,7 +8,18 @@ impl Picker {
     fn row(&self, index: usize, item: &Choice, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let selected = self.selected == index;
         let disabled = item.disabled.is_some();
-        let label = item.method.as_ref().map_or("文件管理器", label).to_owned();
+        let label = item
+            .method
+            .as_ref()
+            .map_or(
+                if cfg!(target_os = "macos") {
+                    "Finder"
+                } else {
+                    "文件管理器"
+                },
+                label,
+            )
+            .to_owned();
         let tip = match &item.method {
             Some(OpenMethod::System { id, .. }) => id.clone(),
             Some(OpenMethod::Custom { path }) => path.clone(),

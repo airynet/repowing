@@ -51,6 +51,20 @@ impl Session {
         }
         #[cfg(windows)]
         self.job.terminate();
+        #[cfg(target_os = "macos")]
+        if let Some(group) = self
+            .master
+            .lock()
+            .ok()
+            .and_then(|m| m.as_ref()?.process_group_leader())
+            .filter(|group| *group > 1)
+        {
+            // SAFETY: only signal the foreground group of our own PTY.
+            // Interactive shells run foreground jobs in a separate process group.
+            unsafe {
+                libc::killpg(group, libc::SIGHUP);
+            }
+        }
         if let Ok(mut killer) = self.killer.lock() {
             let _ = killer.kill();
         }
@@ -235,6 +249,91 @@ fn pty_size(columns: u16, rows: u16) -> PtySize {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn mac_shell_path() -> Option<&'static str> {
+    use std::os::unix::fs::PermissionsExt;
+    // Both candidates live on the sealed system volume.
+    static SHELL: std::sync::OnceLock<Option<&str>> = std::sync::OnceLock::new();
+    *SHELL.get_or_init(|| {
+        ["/bin/zsh", "/bin/bash"].into_iter().find(|path| {
+            std::fs::metadata(path)
+                .is_ok_and(|f| f.is_file() && f.permissions().mode() & 0o111 != 0)
+        })
+    })
+}
+
+pub fn shell_available() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        mac_shell_path().is_some()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        true
+    }
+}
+
+pub fn shell_name() -> &'static str {
+    #[cfg(windows)]
+    {
+        "PowerShell"
+    }
+    #[cfg(not(windows))]
+    {
+        #[cfg(target_os = "macos")]
+        if mac_shell_path() == Some("/bin/zsh") {
+            return "Zsh";
+        }
+        "Bash"
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn mac_shell(root: &Path, id: &str, zsh: bool) -> (CommandBuilder, String) {
+    let shell = if zsh { "/bin/zsh" } else { "/bin/bash" };
+    let mut command = CommandBuilder::new(shell);
+    command.cwd(root);
+    command.env("TERM", "xterm-256color");
+    command.env("PS2", "... ");
+    command.env("HISTFILE", "/dev/null");
+    // Encode the working directory inside the child. Never interpolate a
+    // repository name into a shell command or execute the user's rc files.
+    let marker = format!(
+        r#"printf '\033]777;repowing;{id};ready;%s\007' "$(printf %s "$PWD" | /usr/bin/base64 | /usr/bin/tr -d '\n')""#
+    );
+    if zsh {
+        command.args([
+            "-dfi",
+            "-o",
+            "PROMPT_SUBST",
+            "+o",
+            "ZLE",
+            "+o",
+            "BANG_HIST",
+            "+o",
+            "PROMPT_SP",
+        ]);
+        command.env("PS1", format!("%{{$({marker})%}}> "));
+    } else {
+        command.args(["--noprofile", "--norc", "-i"]);
+        command.env("PS1", "> ");
+        command.env("PROMPT_COMMAND", marker);
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        let mut paths: Vec<_> = std::env::split_paths(&path).collect();
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            let dir = PathBuf::from(dir);
+            if dir.is_dir() && !paths.contains(&dir) {
+                paths.push(dir);
+            }
+        }
+        if let Ok(path) = std::env::join_paths(paths) {
+            command.env("PATH", path);
+        }
+    }
+    (command, shell.into())
+}
+
 fn shell_command(root: &std::path::Path, id: &str) -> (CommandBuilder, String) {
     #[cfg(windows)]
     {
@@ -279,7 +378,11 @@ Clear-Host
         command.env("TERM", "xterm-256color");
         (command, "Windows PowerShell".to_owned())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        mac_shell(root, id, shell_name() == "Zsh")
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let shell = "/bin/bash".to_owned();
         let mut command = CommandBuilder::new(&shell);
@@ -386,6 +489,9 @@ pub struct PathCompletion {
 }
 
 pub fn path_candidates(cwd: &Path, prefix: &str) -> AppResult<Vec<PathCompletion>> {
+    #[cfg(target_os = "macos")]
+    let normalized = prefix.to_owned();
+    #[cfg(not(target_os = "macos"))]
     let normalized = prefix.replace('\\', "/");
     let (parent, needle) = normalized
         .rfind('/')

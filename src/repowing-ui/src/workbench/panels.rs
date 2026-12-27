@@ -373,7 +373,7 @@ impl Workbench {
                                         .text_size(px(
                                             f32::from(s.prefs.font_px()).min(f32::from(hash) / 4.5)
                                         ))
-                                        .font_family("Consolas")
+                                        .font_family(crate::theme::MONO_FONT)
                                         .text_color(cx.theme().link)
                                         .child(c.hash.chars().take(8).collect::<String>()),
                                 )

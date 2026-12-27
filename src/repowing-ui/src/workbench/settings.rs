@@ -8,7 +8,7 @@ use repowing_core::settings::{self, GitSettings};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Page {
+pub(super) enum Page {
     Appearance,
     Shortcuts,
     Git,
@@ -89,6 +89,10 @@ impl Workbench {
     }
 
     pub(super) fn open_settings(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.settings_page(Page::Appearance, w, cx);
+    }
+
+    pub(super) fn settings_page(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy.is_some() || w.has_active_dialog(cx) || w.has_active_prompt() {
             return;
         }
@@ -96,6 +100,7 @@ impl Workbench {
         let owner = cx.weak_entity();
         let repo = self.repo.as_ref().map(|r| r.path.clone());
         let form = cx.new(|cx| Settings::new(owner, &self.prefs, repo, w, cx));
+        form.update(cx, |s, cx| s.select_page(page, w, cx));
         ui::dialog::open(w, cx, move |dialog, _, cx| {
             let cancel = form.clone();
             let save = form.clone();
@@ -211,7 +216,7 @@ impl Settings {
         self.choosing = true;
         let response = cx.prompt_for_paths(PathPromptOptions {
             files: true,
-            directories: false,
+            directories: cfg!(target_os = "macos") && field != self.git,
             multiple: false,
             prompt: Some(format!("选择{label}").into()),
         });

@@ -1,6 +1,32 @@
 fn main() {
     #[cfg(windows)]
     windows_resources();
+    #[cfg(not(windows))]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        println!(
+            "cargo:rustc-env=REPOWING_VERSION={}",
+            env!("CARGO_PKG_VERSION")
+        );
+    }
+    // build.rs runs on the host. Only link AppKit/CFNetwork for a Mac target.
+    #[cfg(target_os = "macos")]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-env-changed=REPOWING_BUILD_STAMP");
+        let version = match std::env::var("REPOWING_BUILD_STAMP") {
+            Ok(stamp) => {
+                assert!(stamp.len() == 8 && stamp.bytes().all(|b| b.is_ascii_digit()));
+                format!("1.0.0.{stamp}")
+            }
+            Err(_) => env!("CARGO_PKG_VERSION").to_owned(),
+        };
+        println!("cargo:rustc-env=REPOWING_VERSION={version}");
+        println!("cargo:rerun-if-changed=macos/application.m");
+        cc::Build::new()
+            .file("macos/application.m")
+            .flag("-fobjc-arc")
+            .compile("repowing_app");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+    }
 }
 
 #[cfg(windows)]

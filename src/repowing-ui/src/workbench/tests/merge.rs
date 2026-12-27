@@ -54,9 +54,18 @@ fn merge_tab_keeps_side_panels_and_draft_while_browsing(cx: &mut TestAppContext)
     app.act(cx, |s, w, cx| s.open_file("base.txt".into(), w, cx));
     app.frame(cx, |w, _| assert!(w.find("file-editor").visible()));
     app.click(cx, "merge-tab");
-    app.frame(cx, |w, cx| w.press("ctrl-z", cx));
+    app.frame(cx, |w, cx| w.press("secondary-z", cx));
     check(&app, cx, Some(&version(["祖先"; 3], 7)), false, (0, 3, 0));
-    app.frame(cx, |w, cx| w.press("ctrl-y", cx));
+    app.frame(cx, |w, cx| {
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-shift-z"
+            } else {
+                "ctrl-y"
+            },
+            cx,
+        )
+    });
     app.click(cx, ("file", 0usize));
     check(&app, cx, Some(&draft), true, (2, 2, 0));
     app.frame(cx, |w, _| assert_eq!(bounds(w), original.unwrap()));
@@ -236,11 +245,11 @@ fn merge_undo_redo_restores_choices_pending_count_and_clean_exit(cx: &mut TestAp
     toggle(&app, cx, "take-ours", 0);
     toggle(&app, cx, "take-theirs", 0);
     check(&app, cx, Some(&both), true, (0, 0, 0));
-    app.frame(cx, |w, cx| w.press("ctrl-z", cx));
+    app.frame(cx, |w, cx| w.press("secondary-z", cx));
     check(&app, cx, Some(&current), true, (0, 0, 0));
     app.click(cx, "merge-undo");
     check(&app, cx, Some(&start), false, (0, 1, 0));
-    app.frame(cx, |w, cx| w.press("ctrl-shift-z", cx));
+    app.frame(cx, |w, cx| w.press("secondary-shift-z", cx));
     check(&app, cx, Some(&current), true, (0, 0, 0));
     app.click(cx, "merge-redo");
     check(&app, cx, Some(&both), true, (0, 0, 0));
@@ -273,7 +282,7 @@ fn merge_manual_edit_survives_bulk_undo_and_redo_then_saves_exact_result(cx: &mu
     check(&app, cx, Some(&incoming), true, (2, 0, 1));
     app.click(cx, "merge-undo");
     check(&app, cx, Some(&partial), true, (2, 2, 1));
-    app.frame(cx, |w, cx| w.press("ctrl-z", cx));
+    app.frame(cx, |w, cx| w.press("secondary-z", cx));
     check(
         &app,
         cx,
@@ -281,7 +290,16 @@ fn merge_manual_edit_survives_bulk_undo_and_redo_then_saves_exact_result(cx: &mu
         true,
         (1, 2, 0),
     );
-    app.frame(cx, |w, cx| w.press("ctrl-y", cx));
+    app.frame(cx, |w, cx| {
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-shift-z"
+            } else {
+                "ctrl-y"
+            },
+            cx,
+        )
+    });
     check(&app, cx, Some(&partial), true, (2, 2, 1));
     app.click(cx, "merge-redo");
     check(&app, cx, Some(&incoming), true, (2, 0, 1));

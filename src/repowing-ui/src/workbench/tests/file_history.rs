@@ -313,7 +313,7 @@ fn comparison_tree_survives_switching_panels_and_clears_on_repository_change(
     app.click(cx, "git-changes-tab");
     app.frame(cx, |w, cx| {
         w.click("message", cx);
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         w.press("backspace", cx);
     });
     app.act(cx, |s, w, cx| {

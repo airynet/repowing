@@ -245,6 +245,8 @@ impl Defaults {
                     Ok(Ok(Some(paths))) => {
                         let Some(path) = paths.first() else { return };
                         if !path.is_absolute()
+                            || (cfg!(target_os = "macos")
+                                && !repowing_core::settings::valid_editor(path))
                             || (cfg!(windows)
                                 && !path
                                     .extension()

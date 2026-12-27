@@ -33,7 +33,7 @@ fn review_search_shortcuts_folded_context_and_layout(cx: &mut TestAppContext) {
     app.act(cx, |s, w, cx| {
         s.diff("base.txt".into(), Source::Changes(false, None), w, cx)
     });
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     app.frame(cx, |w, cx| {
         assert!(w.find("diff-query").visible());
         w.input("[a]+", cx);
@@ -52,11 +52,14 @@ fn review_search_shortcuts_folded_context_and_layout(cx: &mut TestAppContext) {
     app.input(cx, "diff-query", "行 80");
     check_match(&app, cx, 0, 1, DiffSide::Modified, 81);
     // Escape belongs to the topmost surface. Keep the query and its match.
-    app.click(cx, "view-menu");
-    app.frame(cx, |w, cx| {
-        assert!(w.find("popup-menu").visible());
-        w.press("escape", cx);
-    });
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.click(cx, "view-menu");
+        app.frame(cx, |w, cx| {
+            assert!(w.find("popup-menu").visible());
+            w.press("escape", cx);
+        });
+    }
     app.frame(cx, |w, _| {
         assert!(w.try_find("popup-menu").is_none());
         assert!(w.find("diff-query").visible());
@@ -64,7 +67,7 @@ fn review_search_shortcuts_folded_context_and_layout(cx: &mut TestAppContext) {
     check_match(&app, cx, 0, 1, DiffSide::Modified, 81);
     app.frame(cx, |w, cx| w.press("escape", cx));
     app.frame(cx, |w, _| assert!(w.try_find("diff-query").is_none()));
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     check_match(&app, cx, 0, 1, DiffSide::Modified, 81);
     app.click(cx, "diff-find-close");
     app.frame(cx, |w, _| assert!(w.try_find("diff-query").is_none()));
@@ -84,7 +87,7 @@ fn review_body_reuses_unchanged_rows_and_invalidates_on_selection_and_query(
     let index = git(&dir, &["write-tree"]);
     let app = Session::new(cx, &tmp.path().join("config"), Some(&dir));
     app.act(cx, |s, w, cx| s.compare_file("base.txt".into(), w, cx));
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     app.input(cx, "diff-query", "中");
     // TestWindowExt::render_frame forces a full refresh, bypassing GPUI's
     // view cache. Draw normally, as when the status bar or a draft changes.
@@ -164,12 +167,12 @@ fn review_pasted_tabs_are_literal_and_enter_navigates_without_editing(cx: &mut T
     app.act(cx, |s, w, cx| {
         s.diff("base.txt".into(), Source::Changes(false, None), w, cx)
     });
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     let paste = |cx: &mut TestAppContext, text: &str| {
         app.frame(cx, |w, cx| {
             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.to_owned()));
-            w.press("ctrl-a", cx);
-            w.press("ctrl-v", cx);
+            w.press("secondary-a", cx);
+            w.press("secondary-v", cx);
         });
     };
     paste(cx, "中文😀\tkey");
@@ -180,7 +183,7 @@ fn review_pasted_tabs_are_literal_and_enter_navigates_without_editing(cx: &mut T
     check_match(&app, cx, 0, 2, DiffSide::Modified, 1);
     paste(cx, "中文😀\r\nkey");
     check_match(&app, cx, 0, 1, DiffSide::Modified, 3);
-    app.frame(cx, |w, cx| w.press("ctrl-z", cx));
+    app.frame(cx, |w, cx| w.press("secondary-z", cx));
     check_match(&app, cx, 0, 2, DiffSide::Modified, 1);
     paste(cx, "\t");
     check_match(&app, cx, 0, 2, DiffSide::Modified, 1);
@@ -205,7 +208,7 @@ fn review_search_state_survives_tab_switch_and_rescans_refreshed_content(cx: &mu
             s.diff("base.txt".into(), Source::Changes(staged, None), w, cx)
         });
         app.frame(cx, |w, _| assert!(w.try_find("diff-query").is_none()));
-        app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+        app.frame(cx, |w, cx| w.press("secondary-f", cx));
         app.input(cx, "diff-query", if staged { "start" } else { "work" });
         if !staged {
             app.click(cx, "diff-find-next");
@@ -259,7 +262,7 @@ fn review_hover_stages_only_the_chosen_draft_block_and_searches_edits(cx: &mut T
     let draft = "draft\nsecond\nkeep\nother\n";
     app.input(cx, "file-editor", draft);
     align(&app, cx);
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     app.frame(cx, |w, cx| w.input("draft", cx));
     app.check(cx, |s, cx| {
         let e = s.tabs.current().unwrap().editor(cx);
@@ -451,12 +454,12 @@ fn long_lines_follow_diff_reference_editor_undo_and_tab_switches(cx: &mut TestAp
     font(cx, &normal);
     app.frame(cx, |w, cx| {
         w.click("file-editor", cx);
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(mixed.clone()));
-        w.press("ctrl-v", cx);
+        w.press("secondary-v", cx);
     });
     font(cx, "SimHei");
-    app.frame(cx, |w, cx| w.press("ctrl-z", cx));
+    app.frame(cx, |w, cx| w.press("secondary-z", cx));
     app.check(cx, |s, cx| {
         assert_eq!(s.tabs.current().unwrap().text(cx).len(), "short\n".len());
     });
@@ -502,7 +505,7 @@ fn review_edit_staged_and_worktree_text_only_saves_disk(cx: &mut TestAppContext)
         assert_eq!(tab.compare_info(cx).1, (1, 2));
         assert_eq!(s.tabs.unsaved(), [path]);
     });
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     app.check(cx, |s, _| assert!(s.tabs.unsaved().is_empty()));
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
@@ -568,7 +571,7 @@ fn review_edit_reuses_unsaved_draft_and_refuses_external_overwrite(cx: &mut Test
     fs::write(&file, "external").unwrap();
     app.frame(cx, |w, cx| {
         w.click("file-editor", cx);
-        w.press("ctrl-s", cx);
+        w.press("secondary-s", cx);
     });
     cx.update(|cx| {
         let s = app.view.read(cx);
@@ -594,11 +597,11 @@ fn review_edit_tracks_head_and_allows_undo_but_snapshots_are_read_only(cx: &mut 
     align(&app, cx);
     // TestWindowExt types one character at a time. Replacing a selection
     // and then continuing to type are separate editor undo transactions.
-    app.frame(cx, |w, cx| w.press("ctrl-z", cx));
+    app.frame(cx, |w, cx| w.press("secondary-z", cx));
     app.check(cx, |s, cx| {
         assert_eq!(s.tabs.current().unwrap().text(cx).as_str(), "c")
     });
-    app.frame(cx, |w, cx| w.press("ctrl-z", cx));
+    app.frame(cx, |w, cx| w.press("secondary-z", cx));
     align(&app, cx);
     app.check(cx, |s, cx| {
         let tab = s.tabs.current().unwrap();
@@ -741,7 +744,7 @@ fn split_diff_commit_and_stash_use_linked_readonly_panes(cx: &mut TestAppContext
         if kind == "stash" {
             // The first split layout can also be requested by an already
             // open unified review with an active query.
-            app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+            app.frame(cx, |w, cx| w.press("secondary-f", cx));
             app.input(cx, "diff-query", "stash");
             app.click(cx, "mode");
             app.click(cx, "diff-find-close");
@@ -798,7 +801,7 @@ fn split_diff_commit_and_stash_use_linked_readonly_panes(cx: &mut TestAppContext
             snapshot.editors(cx)[0].scroll_y_f64()
         });
         assert!(end < y - 40.);
-        app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+        app.frame(cx, |w, cx| w.press("secondary-f", cx));
         app.input(cx, "diff-query", "target");
         align(&app, cx);
         app.check(cx, |s, cx| {
@@ -901,7 +904,7 @@ fn split_diff_search_anchors_actions_to_the_block_and_stages_its_deletion(cx: &m
     fs::write(&file, "before\nkeep\nedited\n").unwrap();
     let app = Session::new(cx, &tmp.path().join("config"), Some(&dir));
     app.click(cx, ("file", 2usize));
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     app.frame(cx, |w, cx| {
         let pane = w.find("review-content").bounds();
         let line = |text: &str| {
@@ -1065,7 +1068,7 @@ fn review_truncated_patch_searches_only_loaded_lines_and_stays_read_only(cx: &mu
         };
         s.show_diff(data, Source::Changes(false, None), w, cx)
     });
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     app.input(cx, "diff-query", "visible");
     check_match(&app, cx, 0, 1, DiffSide::Modified, 1);
     app.frame(cx, |w, _| {

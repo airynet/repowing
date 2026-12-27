@@ -209,7 +209,7 @@ fn quick_open_scrollbar_moves_only_results_and_disappears_after_filtering(cx: &m
     let app = Session::new(cx, &tmp.path().join("prefs"), Some(&dir));
     // Check the final thumb color and position, independent of the dialog's fade and slide.
     cx.update(|cx| set_reduce_motion_preference(ReduceMotionPreference::Reduce, cx));
-    app.frame(cx, |w, cx| w.press("ctrl-p", cx));
+    app.frame(cx, |w, cx| w.press("secondary-p", cx));
     app.frame(cx, |w, cx| {
         let input = w.find("picker-input").bounds();
         let first = w.find(("picker-row", 0usize)).bounds();

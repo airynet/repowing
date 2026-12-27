@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::base::{SelectableText, TextSelection};
 
 #[derive(Default)]
 pub(in crate::workbench) struct Panels {
@@ -136,7 +137,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let Some(repo) = &self.repo else { return };
-        if self.busy.is_some() {
+        if self.busy.is_some() || !repowing_terminal::shell_available() {
             return;
         }
         let path = repo.path.clone();
@@ -292,19 +293,40 @@ impl Workbench {
                                     }))
                             }),
                     )
-                    .when(self.repo.is_some(), |d| {
-                        d.child(
-                            ui::button("new-terminal")
-                                .ghost()
-                                .xsmall()
-                                .icon(Icon::new(IconName::Plus))
-                                .tooltip("新建 PowerShell 命令行")
-                                .disabled(self.busy.is_some())
-                                .on_click(cx.listener(|s, _, w, cx| s.open_terminal(true, w, cx))),
-                        )
-                    })
+                    .when(
+                        self.repo.is_some() && repowing_terminal::shell_available(),
+                        |d| {
+                            d.child(
+                                ui::button("new-terminal")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(Icon::new(IconName::Plus))
+                                    .tooltip(format!(
+                                        "新建 {} 命令行",
+                                        repowing_terminal::shell_name()
+                                    ))
+                                    .disabled(self.busy.is_some())
+                                    .on_click(
+                                        cx.listener(|s, _, w, cx| s.open_terminal(true, w, cx)),
+                                    ),
+                            )
+                        },
+                    )
                     .when(logs, |d| {
                         d.child(
+                            ui::button("copy-logs")
+                                .ghost()
+                                .xsmall()
+                                .icon(Icon::new(IconName::Copy))
+                                .tooltip("复制全部输出")
+                                .disabled(self.output.trim_end().is_empty())
+                                .on_click(cx.listener(|s, _, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(
+                                        s.output.trim_end().to_owned(),
+                                    ));
+                                })),
+                        )
+                        .child(
                             ui::button("logs-bottom")
                                 .ghost()
                                 .xsmall()
@@ -317,7 +339,8 @@ impl Workbench {
                         )
                         .child(
                             ui::button("clear").ghost().xsmall().label("清空").on_click(
-                                cx.listener(|s, _, _, cx| {
+                                cx.listener(|s, _, w, cx| {
+                                    TextSelection::clear(w, cx);
                                     s.output.clear();
                                     s.output_scroll.scroll_to_bottom();
                                     cx.notify();
@@ -337,6 +360,13 @@ impl Workbench {
                 div()
                     .id("logs")
                     .track_focus(&self.output_focus)
+                    .cursor_text()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|s, _, w, cx| {
+                            w.focus(&s.output_focus, cx);
+                        }),
+                    )
                     .test_support()
                     .track_scroll(scroll)
                     .flex_1()
@@ -344,10 +374,13 @@ impl Workbench {
                     .overflow_y_scroll()
                     .px_3()
                     .pb_2()
-                    .font_family("Consolas")
+                    .font_family(crate::theme::MONO_FONT)
                     .text_size(cx.theme().mono_font_size - px(1.))
                     .text_color(cx.theme().muted_foreground)
-                    .child(self.output.trim_end().to_owned())
+                    .child(SelectableText::new(
+                        "output-text",
+                        self.output.trim_end().to_owned(),
+                    ))
                     .into_any_element()
             })
             .when(logs, |d| d.child(ui::scrollbar(scroll)))

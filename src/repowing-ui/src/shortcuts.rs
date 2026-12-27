@@ -11,7 +11,22 @@ macro_rules! shortcuts {
             pub const ALL: &'static [Self] = &[$(Self::$action,)*];
             pub fn id(self) -> &'static str { match self { $(Self::$action => $id,)* } }
             pub fn label(self) -> &'static str { match self { $(Self::$action => $label,)* } }
-            fn default_key(self) -> &'static str { match self { $(Self::$action => $default,)* } }
+            fn default_key(self) -> &'static str {
+                #[cfg(target_os = "macos")]
+                match self {
+                    Self::OpenRepository => return "Cmd+O",
+                    Self::QuickOpen => return "Cmd+P",
+                    Self::Refresh => return "Cmd+R",
+                    Self::Submit => return "Cmd+Enter",
+                    Self::SaveFile => return "Cmd+S",
+                    Self::Find => return "Cmd+F",
+                    Self::Replace => return "Cmd+Alt+F",
+                    Self::SelectChanges => return "Cmd+A",
+                    Self::TerminalSuggestions => return "Ctrl+Shift+Space",
+                    _ => {}
+                }
+                match self { $(Self::$action => $default,)* }
+            }
         }
     }
 }
@@ -54,6 +69,10 @@ impl Binding {
         for part in parts {
             let flag = match part {
                 "Ctrl" => &mut modifiers.control,
+                #[cfg(target_os = "macos")]
+                "Cmd" | "Command" => &mut modifiers.platform,
+                #[cfg(target_os = "macos")]
+                "Option" => &mut modifiers.alt,
                 "Win" => &mut modifiers.platform,
                 "Alt" => &mut modifiers.alt,
                 "Shift" => &mut modifiers.shift,
@@ -106,7 +125,9 @@ impl Binding {
             _ => return None,
         };
         // The Windows GPUI backend removes Shift for shifted punctuation.
-        if key == "Plus" || (key.len() == 1 && "~!@#$%^&*()_{}|:\"<>?".contains(key)) {
+        if !cfg!(target_os = "macos")
+            && (key == "Plus" || (key.len() == 1 && "~!@#$%^&*()_{}|:\"<>?".contains(key)))
+        {
             modifiers.shift = false;
         }
         Some(Self {
@@ -121,6 +142,16 @@ impl Binding {
 
     fn valid(&self, action: Shortcut) -> bool {
         let m = self.modifiers;
+        #[cfg(target_os = "macos")]
+        if m.platform
+            && (matches!(
+                self.key.as_str(),
+                "Q" | "H" | "M" | "," | "W" | "Z" | "X" | "C" | "V"
+            ) || (m.control && self.key == "F")
+                || self.key == "Space")
+        {
+            return false;
+        }
         m.control
             || m.platform
             || m.alt
@@ -146,9 +177,43 @@ impl Binding {
     fn text(&self, display: bool) -> String {
         let mut result = String::new();
         let m = self.modifiers;
+        #[cfg(target_os = "macos")]
+        if display {
+            for (enabled, symbol) in [
+                (m.control, '⌃'),
+                (m.alt, '⌥'),
+                (m.shift, '⇧'),
+                (m.platform, '⌘'),
+            ] {
+                if enabled {
+                    result.push(symbol);
+                }
+            }
+            result.push_str(match self.key.as_str() {
+                "ArrowUp" => "↑",
+                "ArrowDown" => "↓",
+                "ArrowLeft" => "←",
+                "ArrowRight" => "→",
+                "Enter" => "↩",
+                "Backquote" => "\u{60}",
+                "Plus" => "+",
+                "Space" => "空格",
+                "Escape" => "⎋",
+                "Tab" => "⇥",
+                other => other,
+            });
+            return result;
+        }
         for (enabled, name) in [
             (m.control, "Ctrl"),
-            (m.platform, "Win"),
+            (
+                m.platform,
+                if cfg!(target_os = "macos") {
+                    "Cmd"
+                } else {
+                    "Win"
+                },
+            ),
             (m.alt, "Alt"),
             (m.shift, "Shift"),
         ] {
@@ -192,6 +257,29 @@ impl Shortcuts {
         self.0[&action].text(true)
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn menu_key(&self, action: Shortcut) -> String {
+        let binding = &self.0[&action];
+        let m = binding.modifiers;
+        let mut key = String::new();
+        for (enabled, name) in [
+            (m.control, "ctrl-"),
+            (m.alt, "alt-"),
+            (m.shift, "shift-"),
+            (m.platform, "cmd-"),
+        ] {
+            if enabled {
+                key.push_str(name);
+            }
+        }
+        key.push_str(&match binding.key.as_str() {
+            "Backquote" => "\u{60}".to_owned(),
+            "Plus" => "+".to_owned(),
+            other => other.trim_start_matches("Arrow").to_ascii_lowercase(),
+        });
+        key
+    }
+
     pub fn hint(&self, action: Shortcut, title: &str) -> String {
         format!("{title} ({})", self.display(action))
     }
@@ -210,7 +298,11 @@ impl Shortcuts {
     pub fn assign(&mut self, action: Shortcut, key: &Keystroke) -> Result<(), String> {
         let binding = Binding::normalize(key.modifiers, &key.key)
             .filter(|b| b.valid(action))
-            .ok_or("请使用 Ctrl、Alt 组合或功能键。命令行也支持方向键等单键。")?;
+            .ok_or(if cfg!(target_os = "macos") {
+                "请使用未被系统或编辑操作占用的 ⌘、⌥、⌃ 组合或功能键。"
+            } else {
+                "请使用 Ctrl、Alt 组合或功能键。命令行也支持方向键等单键。"
+            })?;
         if let Some(other) = self.conflict(action, &binding) {
             return Err(format!("此组合已用于「{}」", other.label()));
         }
@@ -263,6 +355,41 @@ mod tests {
     use Shortcut::*;
     use serde_json::json;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_shortcuts_and_custom_bindings_round_trip() {
+        let mut keys = Shortcuts::default();
+        for (action, key) in [
+            (OpenRepository, "cmd-o"),
+            (Replace, "alt-cmd-f"),
+            (Submit, "cmd-enter"),
+            (TerminalInterrupt, "ctrl-c"),
+            (OpenTerminal, "ctrl-\u{60}"),
+            (SaveFile, "cmd-s"),
+        ] {
+            assert_eq!(keys.resolve(&Keystroke::parse(key).unwrap()), Some(action));
+            assert_eq!(keys.menu_key(action), key);
+        }
+        assert_eq!(keys.display(Replace), "⌥⌘F");
+        assert_eq!(keys.display(SaveFile), "⌘S");
+        for reserved in ["cmd-q", "cmd-w", "cmd-h", "cmd-o", "cmd-c"] {
+            assert!(
+                keys.assign(Refresh, &Keystroke::parse(reserved).unwrap())
+                    .is_err()
+            );
+        }
+        keys.assign(Refresh, &Keystroke::parse("cmd-shift-r").unwrap())
+            .unwrap();
+        assert_eq!(keys.display(Refresh), "⇧⌘R");
+        assert_eq!(
+            serde_json::from_value::<Shortcuts>(serde_json::to_value(&keys).unwrap()).unwrap(),
+            keys
+        );
+        let saved: Shortcuts = serde_json::from_value(json!({"refresh":"Win+Shift+R"})).unwrap();
+        assert_eq!(saved, keys);
+    }
+
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn shortcuts_defaults_and_windows_recording_round_trip() {
         let mut keys = Shortcuts::default();
@@ -321,7 +448,11 @@ mod tests {
     #[test]
     fn shortcuts_reject_invalid_or_colliding_keys_and_keep_other_preferences() {
         for bad in [
-            "Ctrl+O",
+            if cfg!(target_os = "macos") {
+                "Cmd+O"
+            } else {
+                "Ctrl+O"
+            },
             "Shift+A",
             "Ctrl+F25",
             "Ctrl+Ctrl+O",

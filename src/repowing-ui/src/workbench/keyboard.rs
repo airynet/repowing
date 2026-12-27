@@ -74,7 +74,12 @@ impl Workbench {
                 .any(|c| c.contains("RepowingFile"));
             if (file
                 && key.modifiers == Modifiers::secondary_key(cx)
-                && matches!(key.key.as_str(), "f" | "h"))
+                && (key.key == "f" || (!cfg!(target_os = "macos") && key.key == "h")))
+                || (cfg!(target_os = "macos")
+                    && file
+                    && key.modifiers.platform
+                    && key.modifiers.shift
+                    && key.key == "f")
                 || action.is_some()
             {
                 cx.stop_propagation();
@@ -82,7 +87,7 @@ impl Workbench {
         })
     }
 
-    fn composing(&self, cx: &App) -> bool {
+    pub(super) fn composing(&self, cx: &App) -> bool {
         [
             &self.search,
             &self.filter,
@@ -123,7 +128,8 @@ impl Workbench {
         }
         let available = match action {
             OpenRepository => true,
-            QuickOpen | Refresh | OpenTerminal => self.repo.is_some(),
+            QuickOpen | Refresh => self.repo.is_some(),
+            OpenTerminal => self.repo.is_some() && repowing_terminal::shell_available(),
             Submit => self.can_commit_shortcut(w, cx),
             Find if self.tabs.review().is_some() => true,
             SaveFile => self.tabs.active_draft(),
@@ -164,6 +170,15 @@ impl Workbench {
         {
             return;
         }
+        self.run_shortcut(action, w, cx);
+    }
+
+    pub(super) fn run_shortcut(
+        &mut self,
+        action: Shortcut,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match action {
             OpenRepository => self.choose(w, cx),
             QuickOpen => self.quick_open(w, cx),

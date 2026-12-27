@@ -134,7 +134,14 @@ impl Settings {
                 &self.git,
                 cx,
             ))
-            .child(note("留空时，repowing 使用系统 PATH 中的 Git。", cx))
+            .child(note(
+                if cfg!(target_os = "macos") {
+                    "留空时自动检测 PATH、Homebrew 和系统 Git。未安装时可运行 xcode-select --install。"
+                } else {
+                    "留空时，repowing 使用系统 PATH 中的 Git。"
+                },
+                cx,
+            ))
             .child(divider(cx))
             .child(heading("默认提交者"))
             .child(note(
