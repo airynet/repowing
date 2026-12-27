@@ -1,6 +1,8 @@
 #![cfg(target_os = "macos")]
 
+use keyring::credential::{Credential, CredentialBuilderApi};
 use repowing_core::git;
+use security_framework::os::macos::keychain::SecKeychain;
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -10,6 +12,24 @@ use std::{
 };
 
 const URL: &str = "https://github.com/example/test.git";
+
+#[derive(Debug)]
+struct RequiresApproval;
+
+impl CredentialBuilderApi for RequiresApproval {
+    fn build(&self, _: Option<&str>, _: &str, _: &str) -> keyring::Result<Box<Credential>> {
+        assert!(!SecKeychain::user_interaction_allowed().unwrap());
+        let credential = keyring::mock::MockCredential::default();
+        credential.set_error(keyring::Error::PlatformFailure(Box::new(
+            security_framework::base::Error::from_code(-25308), // errSecInteractionNotAllowed
+        )));
+        Ok(Box::new(credential))
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
 
 fn executable(path: &Path, script: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -70,7 +90,7 @@ esac
 "#,
     );
     for case in [
-        "missing", "stale", "rejected", "changed", "cancel", "disabled", "manual",
+        "missing", "locked", "stale", "rejected", "changed", "cancel", "disabled", "manual",
     ] {
         let work = home.join(case);
         fs::create_dir(&work).unwrap();
@@ -99,7 +119,13 @@ esac
 
 fn check_case(case: &str) {
     // The isolated home has no login keychain. Do not touch the user's vault.
-    keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
+    if case == "locked" {
+        keyring::set_default_credential_builder(Box::new(RequiresApproval));
+    } else {
+        keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
+    }
+    let _quiet = (case == "disabled").then(|| SecKeychain::disable_user_interaction().unwrap());
+    let initial_ui = SecKeychain::user_interaction_allowed().unwrap();
     let root = std::env::current_dir().unwrap();
     for args in [vec!["init", "-q"], vec!["remote", "add", "origin", URL]] {
         assert!(Command::new("/usr/bin/git")
@@ -135,6 +161,8 @@ fn check_case(case: &str) {
     );
     let calls = fs::read_to_string(std::env::home_dir().unwrap().join("calls")).unwrap();
     let log = output.lock().unwrap();
+    assert_eq!(SecKeychain::user_interaction_allowed().unwrap(), initial_ui);
+    assert_eq!(log.contains("无法直接读取已保存的凭据"), case == "locked");
     assert!(!log.contains("private-response"));
     assert_eq!(
         log.contains("请在浏览器中完成"),
@@ -148,7 +176,7 @@ fn check_case(case: &str) {
     };
     assert_eq!(calls, expected);
     match case {
-        "missing" | "stale" => assert!(result.unwrap().status.success()),
+        "missing" | "locked" | "stale" => assert!(result.unwrap().status.success()),
         "changed" => assert!(result.unwrap_err().message.contains("已变化")),
         _ => assert!(result.is_err()),
     }

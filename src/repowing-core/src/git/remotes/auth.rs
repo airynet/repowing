@@ -156,13 +156,16 @@ pub(super) fn run(
         let mut command = git_command(Some(path));
         crate::network_proxy::configure(&mut command, url);
         let redaction = if method == Method::Saved {
-            let saved = credentials::configure(&mut command, &root, url).map_err(|mut e| {
-                if macos::github_https(url) {
-                    e.message
-                        .push_str("，可在「远程库管理」选择「GitHub 授权」");
+            let saved = match credentials::configure(&mut command, &root, url) {
+                Ok(saved) => saved,
+                Err(_) if macos::github_https(url) => {
+                    report(task, "无法直接读取已保存的凭据，正在尝试 Git 凭据助手…");
+                    method = Method::System;
+                    retry = true;
+                    continue;
                 }
-                e
-            })?;
+                Err(e) => return Err(e),
+            };
             if saved.is_none() {
                 method = Method::System;
             }

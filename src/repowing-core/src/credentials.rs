@@ -57,6 +57,8 @@ fn credential_id(repository: &Path, url: &str) -> String {
 pub fn info(repository: &Path, url: &str) -> AppResult<CredentialInfo> {
     let supported = http_url(url).is_some();
     let saved = if supported {
+        #[cfg(target_os = "macos")]
+        let _access = macos::keychain();
         read(&credential_id(repository, url))?
     } else {
         None
@@ -101,7 +103,10 @@ pub fn save(repository: &Path, url: &str, username: String, password: String) ->
         serde_json::to_string(&secret)
             .map_err(|_| AppError::new("无法保存凭据", "凭据编码失败"))?,
     );
-    entry(SERVICE, &credential_id(repository, url))?
+    let id = credential_id(repository, url);
+    #[cfg(target_os = "macos")]
+    let _access = macos::keychain();
+    entry(SERVICE, &id)?
         .set_password(&value)
         .map_err(vault_error)
 }
@@ -111,6 +116,10 @@ pub fn remove(repository: &Path, url: &str) -> AppResult<()> {
         return Ok(());
     }
     let id = credential_id(repository, url);
+    #[cfg(target_os = "macos")]
+    macos::reset(&id);
+    #[cfg(target_os = "macos")]
+    let _access = macos::keychain();
     // Clear the fallback first so removing a credential cannot revive an old one.
     for service in [LEGACY_SERVICE, SERVICE] {
         match entry(service, &id)?.delete_credential() {
@@ -132,7 +141,11 @@ pub fn configure(
         return Ok(None);
     }
     let id = credential_id(repository, url);
-    let Some(secret) = read(&id)? else {
+    #[cfg(target_os = "macos")]
+    let saved = macos::read_for_git(&id, url)?;
+    #[cfg(not(target_os = "macos"))]
+    let saved = read(&id)?;
+    let Some(secret) = saved else {
         return Ok(None);
     };
     command.args([
@@ -199,6 +212,9 @@ pub fn run_askpass() -> Option<i32> {
         }
         let expected = std::env::var(URL_ENV).ok()?;
         let prompt = std::env::args().nth(1)?;
+        #[cfg(target_os = "macos")]
+        let secret = macos::read_for_git(&id, &expected).ok()??;
+        #[cfg(not(target_os = "macos"))]
         let secret = read(&id).ok()??;
         let value = answer(&secret, &expected, &prompt)?;
         writeln!(std::io::stdout().lock(), "{value}").ok()?;

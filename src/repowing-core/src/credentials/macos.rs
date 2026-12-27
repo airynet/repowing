@@ -1,12 +1,41 @@
 //! Keep external credentials inside Git and its helpers. A successful fallback
 //! applies only to this repository and address, until the user edits the entry.
-use super::{credential_id, http_url};
+use super::{credential_id, http_url, AppError, AppResult};
+use security_framework::os::macos::keychain::SecKeychain;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     process::Command,
-    sync::{LazyLock, Mutex},
+    sync::{LazyLock, Mutex, MutexGuard},
 };
+
+// The file-based Keychain used by keyring has a process-wide UI switch.
+// Serialize changes with explicit credential management, which may prompt.
+static KEYCHAIN: Mutex<()> = Mutex::new(());
+
+pub(super) fn keychain() -> MutexGuard<'static, ()> {
+    KEYCHAIN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub(super) fn read_for_git(id: &str, url: &str) -> AppResult<Option<super::Secret>> {
+    if !github_https(url) {
+        let _access = keychain();
+        return super::read(id);
+    }
+    // A new ad-hoc signature can require approval to access the old build's
+    // entry. An automatic push must not wait for that dialog before Git starts.
+    let _access = KEYCHAIN
+        .try_lock()
+        .map_err(|_| AppError::new("钥匙串正在使用中", "请稍后重试"))?;
+    let error =
+        |e: security_framework::base::Error| AppError::new("无法非交互读取钥匙串", e.to_string());
+    let _quiet = SecKeychain::user_interaction_allowed()
+        .map_err(error)?
+        .then(SecKeychain::disable_user_interaction)
+        .transpose()
+        .map_err(error)?;
+    super::read(id)
+}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Method {
