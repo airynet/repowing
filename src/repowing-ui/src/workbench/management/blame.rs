@@ -235,7 +235,7 @@ impl Workbench {
             .child(
                 div()
                     .w(px(38.))
-                    .font_family("Consolas")
+                    .font_family(crate::theme::MONO_FONT)
                     .text_color(cx.theme().muted_foreground)
                     .child(line.line.to_string()),
             )
@@ -244,7 +244,7 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .text_ellipsis()
-                    .font_family("Consolas")
+                    .font_family(crate::theme::MONO_FONT)
                     .child(line.content.clone()),
             )
             .into_any_element()

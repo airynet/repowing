@@ -6,6 +6,9 @@ pub(super) fn metrics(cx: &App) -> (f32, f32) {
     // Consolas advances about 0.55 em. Round up slightly to avoid clipping
     // the last column. Share line height between rendering and PTY sizing.
     let size = f32::from(cx.theme().mono_font_size);
+    #[cfg(target_os = "macos")]
+    return (size + 5., size * 0.603); // Menlo at the selected point size.
+    #[cfg(not(target_os = "macos"))]
     (size + 5., size * 7.2 / 13.)
 }
 

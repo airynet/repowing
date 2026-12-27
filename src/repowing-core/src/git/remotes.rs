@@ -236,6 +236,13 @@ pub fn remove_remote(path: &Path, name: &str) -> AppResult<ActionResult> {
         .map(|item| item.name)
         .filter(|item| item != name)
         .collect();
+    #[cfg(target_os = "macos")]
+    {
+        // Apple Git expects exactly one argument here and rejects the separator.
+        validate_remote_name(path, name)?;
+        run(path, ["remote", "remove", name], "移除远程库失败")?;
+    }
+    #[cfg(not(target_os = "macos"))]
     run(path, ["remote", "remove", "--", name], "移除远程库失败")?;
     save_order(path, &order)?;
     let mut result = success("远程库已移除");
@@ -445,7 +452,26 @@ fn ensure_fetch_mapping(path: &Path, remote: &str, source: &str, target: &str) -
 }
 
 fn prune_lock_conflict(stderr: &[u8]) -> bool {
-    String::from_utf8_lossy(stderr).lines().any(|line| {
+    let text = String::from_utf8_lossy(stderr);
+    // Atomic fetch reports the deletion and the conflicting lock separately.
+    // Only retry if the exact locked ref was being pruned.
+    #[cfg(target_os = "macos")]
+    let deleted: std::collections::HashSet<_> = text
+        .lines()
+        .filter_map(|line| {
+            let row = line.trim_start().strip_prefix("- [deleted]")?;
+            let (_, dest) = row.rsplit_once(" -> ")?;
+            Some(dest.trim())
+        })
+        .collect();
+    text.lines().any(|line| {
+        #[cfg(target_os = "macos")]
+        if let Some((name, reason)) = line
+            .strip_prefix("error: cannot lock ref 'refs/remotes/")
+            .and_then(|s| s.split_once("': "))
+        {
+            return deleted.contains(name) && reason.ends_with(".lock': File exists.");
+        }
         // Git versions report either a failed deletion transaction or one failed ref.
         let reason = line
             .strip_prefix("error: could not delete references: ")
@@ -476,7 +502,17 @@ fn fetch_remote(
         path,
         name,
         false,
-        ["fetch", "--progress", "--prune", "--", name],
+        [
+            "fetch",
+            "--progress",
+            // Non-atomic prune on Apple Git can drop a packed remote ref
+            // before failing to acquire its loose-ref lock.
+            #[cfg(target_os = "macos")]
+            "--atomic",
+            "--prune",
+            "--",
+            name,
+        ],
         task,
     )?;
     if output.status.success() || !prune_lock_conflict(&output.stderr) {
@@ -752,6 +788,19 @@ mod tests {
     #[test]
     fn prune_lock_detection_requires_a_failed_remote_ref_deletion_and_an_existing_lock() {
         let conflict = "cannot lock ref 'refs/remotes/origin/temp/huyu/bijieHis': Unable to create 'C:/中文 repo/.git/refs/remotes/origin/temp/huyu/bijieHis.lock': File exists.";
+        #[cfg(target_os = "macos")]
+        {
+            let pair =
+                format!(" - [deleted]     (none) -> origin/temp/huyu/bijieHis\nerror: {conflict}");
+            assert!(prune_lock_conflict(pair.as_bytes()));
+            assert!(!prune_lock_conflict(
+                pair.replace("-> origin/temp", "-> origin/other").as_bytes()
+            ));
+            assert!(!prune_lock_conflict(
+                pair.replace("File exists.", "Permission denied.")
+                    .as_bytes()
+            ));
+        }
         for prefix in [
             "error: could not delete references: ",
             "error: could not delete reference refs/remotes/origin/temp/huyu/bijieHis: ",

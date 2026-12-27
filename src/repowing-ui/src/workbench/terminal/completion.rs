@@ -97,6 +97,9 @@ fn suggestions(
     };
     let words = &t.words;
     let cmd = words.first().map(|s| s.to_lowercase()).unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    let cmd = cmd.as_str();
+    #[cfg(not(target_os = "macos"))]
     let cmd = match cmd.as_str() {
         "cd" => "set-location",
         "dir" | "ls" => "get-childitem",
@@ -219,12 +222,24 @@ fn suggestions(
         }
     }
     let git_dir = cmd == "git" && sub == "-C" && words.len() == 2;
-    let dirs = cmd == "set-location" || git_dir || cmd == "npm" && last == "--prefix";
-    let paths =
-        dirs || matches!(
+    let dirs =
+        cmd == if cfg!(target_os = "macos") {
+            "cd"
+        } else {
+            "set-location"
+        } || git_dir
+            || cmd == "npm" && last == "--prefix";
+    let shell_path = if cfg!(target_os = "macos") {
+        matches!(cmd, "ls" | "cat" | "open" | "find" | "grep")
+    } else {
+        matches!(
             cmd,
             "get-childitem" | "get-content" | "test-path" | "select-string"
-        ) || cmd == "git"
+        )
+    };
+    let paths = dirs
+        || shell_path
+        || cmd == "git"
             && (path_only || matches!(sub, "add" | "restore" | "diff" | "status" | "clean"));
     if paths
         && !reference

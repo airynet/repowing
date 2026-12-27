@@ -66,6 +66,16 @@ pub(super) fn worktree_file_path(path: &Path, file: &str) -> AppResult<PathBuf> 
 }
 
 pub(super) fn launch_application(editor: &str, target: &Path) -> AppResult<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let path = Path::new(editor);
+        if !crate::settings::valid_editor(path) {
+            return Err(AppError::new("应用已不可用，请重新选择打开方式", editor));
+        }
+        if crate::settings::is_bundle(path) {
+            return super::open_with::launch_bundle(target, editor);
+        }
+    }
     let mut child = Command::new(editor)
         .arg(display_path(target))
         .stdin(Stdio::null())

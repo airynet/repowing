@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::menu::PopupMenu;
+use repowing_core::git::TRASH;
 
 impl menus::Menu {
     pub(super) fn entry_operations(
@@ -18,9 +19,16 @@ impl menus::Menu {
         let history = item.path.clone();
         let blame = item.path.clone();
         menu.item(
-            self.action("在文件管理器中显示", move |s, w, cx| {
-                s.reveal_entry(reveal.clone(), w, cx);
-            })
+            self.action(
+                if cfg!(target_os = "macos") {
+                    "在 Finder 中显示"
+                } else {
+                    "在文件管理器中显示"
+                },
+                move |s, w, cx| {
+                    s.reveal_entry(reveal.clone(), w, cx);
+                },
+            )
             .disabled(busy),
         )
         .item(
@@ -66,7 +74,7 @@ impl menus::Menu {
             .disabled(busy || !item.can_ignore),
         )
         .item(
-            self.action("移入回收站", move |s, w, cx| {
+            self.action(format!("移入{TRASH}"), move |s, w, cx| {
                 s.recycle_entry(remove.clone(), directory, w, cx)
             })
             .disabled(busy)
@@ -204,7 +212,7 @@ impl Workbench {
         } else {
             "文件"
         };
-        let detail = format!("{path}\n将把此{subject}移入系统回收站。无法回收时操作将停止。");
+        let detail = format!("{path}\n将把此{subject}移入系统{TRASH}。无法回收时操作将停止。");
         let target = path.clone();
         self.read(
             "正在检查回收项目…",
@@ -214,7 +222,7 @@ impl Workbench {
             move |s, preview, w, cx| {
                 s.confirm_as(
                     ButtonVariant::Danger,
-                    "移入回收站？",
+                    &format!("移入{TRASH}？"),
                     &detail,
                     w,
                     cx,
@@ -223,7 +231,11 @@ impl Workbench {
                             return;
                         }
                         s.mutate_then(
-                            "正在移入回收站…",
+                            if cfg!(target_os = "macos") {
+                                "正在移入废纸篓…"
+                            } else {
+                                "正在移入回收站…"
+                            },
                             w,
                             cx,
                             move |root, _| git::recycle_confirmed(root, preview),

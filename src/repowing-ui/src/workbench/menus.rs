@@ -64,6 +64,7 @@ impl Workbench {
             })
     }
 
+    #[cfg(not(target_os = "macos"))]
     pub(super) fn menus(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let file = Menu(cx.weak_entity(), self.layout_id);
         let repository = file.clone();

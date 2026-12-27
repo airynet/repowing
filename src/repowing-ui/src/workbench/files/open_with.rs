@@ -409,6 +409,12 @@ impl Picker {
                 match result {
                     Ok(Ok(Some(paths))) => {
                         if let Some(path) = paths.first() {
+                            #[cfg(target_os = "macos")]
+                            if !repowing_core::settings::valid_editor(path) {
+                                p.error = Some("请选择 .app 应用或可执行文件".into());
+                                cx.notify();
+                                return;
+                            }
                             let method = OpenMethod::Custom {
                                 path: git::display_path(path),
                             };

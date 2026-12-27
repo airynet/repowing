@@ -46,6 +46,35 @@ pub fn load(path: &Path) {
     *SETTINGS.write().unwrap_or_else(|error| error.into_inner()) = settings;
 }
 
+pub(crate) fn is_executable(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        path.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    path.is_file()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn is_bundle(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("app"))
+        && path.join("Contents/Info.plist").is_file()
+}
+
+pub fn valid_editor(path: &Path) -> bool {
+    if !path.is_absolute() {
+        return false;
+    }
+    #[cfg(target_os = "macos")]
+    if is_bundle(path) {
+        return true;
+    }
+    is_executable(path)
+}
+
 pub fn save(path: &Path, mut settings: GitSettings) -> AppResult<GitSettings> {
     for value in [
         &mut settings.git_path,
@@ -58,13 +87,15 @@ pub fn save(path: &Path, mut settings: GitSettings) -> AppResult<GitSettings> {
             return Err(AppError::new("设置需要单行值", ""));
         }
     }
-    for (label, value) in [
-        ("Git 路径", &settings.git_path),
-        ("外部编辑器路径", &settings.editor_path),
-    ] {
-        if !value.is_empty() && (!Path::new(value).is_absolute() || !Path::new(value).is_file()) {
-            return Err(AppError::new(format!("请选择有效的{label}"), value));
-        }
+    let git = Path::new(&settings.git_path);
+    if !settings.git_path.is_empty() && (!git.is_absolute() || !is_executable(git)) {
+        return Err(AppError::new("请选择有效的Git 路径", &settings.git_path));
+    }
+    if !settings.editor_path.is_empty() && !valid_editor(Path::new(&settings.editor_path)) {
+        return Err(AppError::new(
+            "请选择有效的外部编辑器路径",
+            &settings.editor_path,
+        ));
     }
     let mut current = SETTINGS
         .write()
@@ -73,9 +104,7 @@ pub fn save(path: &Path, mut settings: GitSettings) -> AppResult<GitSettings> {
         .project_editors
         .retain(|_, editor| !editor.is_empty());
     for (repo, editor) in &settings.project_editors {
-        if current.project_editors.get(repo) != Some(editor)
-            && (!Path::new(editor).is_absolute() || !Path::new(editor).is_file())
-        {
+        if current.project_editors.get(repo) != Some(editor) && !valid_editor(Path::new(editor)) {
             return Err(AppError::new("请选择有效的仓库编辑器路径", editor));
         }
     }

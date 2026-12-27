@@ -15,6 +15,8 @@ mod ime;
 mod keyboard;
 mod line_history;
 mod long_lines;
+#[cfg(target_os = "macos")]
+pub(crate) mod macos;
 mod management;
 mod menus;
 mod panels;
@@ -41,7 +43,7 @@ use crate::{
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme, Disableable, Icon, Sizable, TitleBar,
+        ActiveTheme, Disableable, Icon, Sizable,
         button::{Button, ButtonVariant, ButtonVariants},
         diff::{Diff, DiffFile, DiffMode, DiffState},
         h_flex,
@@ -59,11 +61,21 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
+#[cfg(not(target_os = "macos"))]
+use gpui_kit::component::TitleBar;
+
 static LOGO: LazyLock<Arc<Image>> = LazyLock::new(|| {
-    Arc::new(Image::from_bytes(
+    #[cfg(target_os = "macos")]
+    let (format, data) = (
+        ImageFormat::Png,
+        include_bytes!("../macos/repowing.png").as_slice(),
+    );
+    #[cfg(not(target_os = "macos"))]
+    let (format, data) = (
         ImageFormat::Ico,
-        include_bytes!("../windows/repowing.ico").to_vec(),
-    ))
+        include_bytes!("../windows/repowing.ico").as_slice(),
+    );
+    Arc::new(Image::from_bytes(format, data.to_vec()))
 });
 
 #[derive(PartialEq, Eq)]
@@ -221,6 +233,8 @@ impl Workbench {
                 .unwrap_or(true)
         });
         let path = path.or_else(|| prefs.startup.clone());
+        #[cfg(target_os = "macos")]
+        let path = macos::attach(window, cx, path);
         let mut view = Self {
             _keyboard: Self::bind_shortcuts(window, cx),
             layout: prefs.defaults.clone(),
@@ -599,40 +613,43 @@ impl Render for Workbench {
         self.sync_busy_editor(window, cx);
         self.sync_busy_message(window, cx);
         self.sync_line_history(window, cx);
+        #[cfg(target_os = "macos")]
+        self.sync_menus(window, cx);
         let status = self
             .busy
             .or_else(|| self.view_load.as_ref()?.status)
             .unwrap_or(&self.status)
             .to_owned();
-        v_flex()
+        let root = v_flex()
             .size_full()
             .overflow_hidden()
             .capture_key_down(cx.listener(Self::workbench_shortcut))
             .capture_key_down(cx.listener(Self::review_shortcuts))
             .on_scroll(cx.listener(|s, _, _, cx| s.dismiss_line_history(cx)))
             .text_size(px(f32::from(self.prefs.font_px())))
-            .font_family("Microsoft YaHei UI")
+            .font_family(crate::theme::UI_FONT)
             .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .child(
-                TitleBar::new()
-                    .on_close_window(cx.listener(|s, _, w, cx| s.exit(w, cx)))
-                    .child(
-                        h_flex()
-                            .gap(ui::SPACE)
-                            .child(
-                                img(LOGO.clone())
-                                    .id("title-logo")
-                                    .test_support()
-                                    .role(Role::Image)
-                                    .aria_label("repowing")
-                                    .size(px(24.))
-                                    .flex_none(),
-                            )
-                            .when(!self.refresh_required, |d| d.child(self.menus(cx))),
-                    ),
-            )
-            .when(!self.refresh_required, |d| d.child(self.toolbar(cx)))
+            .text_color(cx.theme().foreground);
+        #[cfg(not(target_os = "macos"))]
+        let root = root.child(
+            TitleBar::new()
+                .on_close_window(cx.listener(|s, _, w, cx| s.exit(w, cx)))
+                .child(
+                    h_flex()
+                        .gap(ui::SPACE)
+                        .child(
+                            img(LOGO.clone())
+                                .id("title-logo")
+                                .test_support()
+                                .role(Role::Image)
+                                .aria_label("repowing")
+                                .size(px(24.))
+                                .flex_none(),
+                        )
+                        .when(!self.refresh_required, |d| d.child(self.menus(cx))),
+                ),
+        );
+        root.when(!self.refresh_required, |d| d.child(self.toolbar(cx)))
             .child(
                 div()
                     .flex_1()

@@ -441,7 +441,18 @@ fn commit_sync_includes_fetched_history_and_clears_after_pull() {
     branch_action(path, "other", "create", false).unwrap();
     add_commit(path, "second", "two");
     let incoming = head(path);
-    run(path, ["push", url, "HEAD:refs/heads/main"], "publish").unwrap();
+    // Fetch from the bare side so newer Git versions cannot update the
+    // worktree's tracking ref as a side effect of pushing to a known URL.
+    run(
+        remote.path(),
+        [
+            "fetch",
+            path.to_str().unwrap(),
+            "refs/heads/other:refs/heads/main",
+        ],
+        "publish",
+    )
+    .unwrap();
     branch_action(path, "main", "switch", false).unwrap();
     assert!(commit_sync(path, None).unwrap().incoming.is_empty());
     sync(path, "fetch").unwrap();
@@ -2440,6 +2451,22 @@ fn fetch_fixture() -> (TempDir, TempDir) {
     (source, target)
 }
 
+fn assert_prune_failure(details: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        assert!(
+            details.contains("[deleted]") && details.contains("-> origin/temp/huyu/bijieHis"),
+            "{details}"
+        );
+        assert!(
+            details.contains("cannot lock ref 'refs/remotes/origin/temp/huyu/bijieHis'"),
+            "{details}"
+        );
+    }
+    #[cfg(not(target_os = "macos"))]
+    assert!(details.contains("could not delete reference"), "{details}");
+}
+
 fn assert_active_ref_lock(details: &str) {
     // Git 2.52 reports a failed ref transaction differently from older versions.
     assert!(
@@ -2483,7 +2510,7 @@ fn fetch_recovers_from_stale_ref_locks_and_updates_all_remotes() {
     let result = sync(path, "fetch").unwrap();
     assert_eq!(result.message, "获取远程更新完成，部分失效引用未清理");
     assert!(result.stderr.contains("警告：远程 origin"));
-    assert!(result.stderr.contains("could not delete reference"));
+    assert_prune_failure(&result.stderr);
     assert!(result.stderr.contains(stale));
     assert_eq!(
         optional(path, &["rev-parse", "refs/remotes/origin/main"]),
@@ -2542,7 +2569,7 @@ fn fetch_reports_a_failed_retry_when_a_valid_ref_is_also_locked() {
 
     let error = sync(path, "fetch").unwrap_err();
     assert!(error.message.contains("获取远程 origin"));
-    assert!(error.details.contains("could not delete reference"));
+    assert_prune_failure(&error.details);
     assert!(error.details.contains("跳过清理后的获取仍失败"));
     assert_active_ref_lock(&error.details);
     assert_eq!(

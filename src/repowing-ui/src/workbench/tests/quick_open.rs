@@ -8,11 +8,11 @@ fn press(app: &Session, cx: &mut TestAppContext, key: &str) {
 fn welcome_keeps_open_repository_shortcut_without_a_picker(cx: &mut TestAppContext) {
     let tmp = tempfile::tempdir().unwrap();
     let app = Session::new(cx, tmp.path(), None);
-    press(&app, cx, "ctrl-shift-p");
+    press(&app, cx, "secondary-shift-p");
     app.frame(cx, |w, _| assert!(w.try_find("picker-input").is_none()));
-    press(&app, cx, "ctrl-p");
+    press(&app, cx, "secondary-p");
     app.frame(cx, |w, _| assert!(w.try_find("picker-input").is_none()));
-    press(&app, cx, "ctrl-o");
+    press(&app, cx, "secondary-o");
     assert!(cx.did_prompt_for_paths());
     cx.simulate_path_prompt_response(|_| None);
     cx.run_until_parked();
@@ -22,7 +22,7 @@ fn welcome_keeps_open_repository_shortcut_without_a_picker(cx: &mut TestAppConte
         s.open(dir.to_string_lossy().into_owned(), w, cx)
     });
     app.act(cx, |s, w, cx| s.switch(None, w, cx));
-    press(&app, cx, "ctrl-o");
+    press(&app, cx, "secondary-o");
     assert!(cx.did_prompt_for_paths());
     cx.simulate_path_prompt_response(|_| None);
     cx.run_until_parked();
@@ -38,9 +38,9 @@ fn quick_open_filters_paths_preserves_drafts_and_skips_ignored(cx: &mut TestAppC
     fs::write(dir.join("ignored.txt"), "ignored").unwrap();
     fs::write(dir.join("src/中文工具.rs"), "fn main(){}").unwrap();
     let app = Session::new(cx, &tmp.path().join("cfg"), Some(&dir));
-    press(&app, cx, "ctrl-shift-p");
+    press(&app, cx, "secondary-shift-p");
     app.frame(cx, |w, _| assert!(w.try_find("picker-input").is_none()));
-    press(&app, cx, "ctrl-p");
+    press(&app, cx, "secondary-p");
     app.input(cx, "picker-input", "ignored");
     app.frame(cx, |w, _| {
         assert!(w.try_find(("picker-row", 0usize)).is_none())
@@ -51,14 +51,14 @@ fn quick_open_filters_paths_preserves_drafts_and_skips_ignored(cx: &mut TestAppC
         assert_eq!(s.tabs.current().unwrap().path, "src/中文工具.rs")
     });
     app.input(cx, "file-editor", "草稿");
-    press(&app, cx, "ctrl-p");
+    press(&app, cx, "secondary-p");
     app.input(cx, "picker-input", "base.txt");
     press(&app, cx, "enter");
     app.check(cx, |s, _| {
         assert_eq!(s.tabs.current().unwrap().path, "base.txt")
     });
     app.click(cx, "file-editor");
-    press(&app, cx, "ctrl-p");
+    press(&app, cx, "secondary-p");
     app.input(cx, "picker-input", "工具");
     press(&app, cx, "enter");
     app.check(cx, |s, _| {
@@ -66,7 +66,7 @@ fn quick_open_filters_paths_preserves_drafts_and_skips_ignored(cx: &mut TestAppC
         assert_eq!(s.tabs.unsaved(), ["src/中文工具.rs"]);
     });
     app.click(cx, "file-editor");
-    press(&app, cx, "ctrl-p");
+    press(&app, cx, "secondary-p");
     press(&app, cx, "escape");
     app.frame(cx, |w, _| assert!(w.try_find("picker-input").is_none()));
 }
@@ -81,7 +81,7 @@ fn large_directory_replaces_search_and_ignores_early_enter(cx: &mut TestAppConte
         fs::write(dir.join(format!("条目-{i:04}.txt")), "sample").unwrap();
     }
     let app = Session::new(cx, &tmp.path().join("cfg"), Some(&dir));
-    press(&app, cx, "ctrl-p");
+    press(&app, cx, "secondary-p");
     app.input(cx, "picker-input", "条目-0100");
     app.input(cx, "picker-input", "条目-1099");
     press(&app, cx, "enter");
@@ -102,7 +102,7 @@ fn quick_open_guards_composition_and_branch_switch_keeps_drafts(cx: &mut TestApp
     fixture(&dir);
     let app = Session::new(cx, &tmp.path().join("cfg"), Some(&dir));
     git(&dir, &["commit", "--allow-empty", "-m", "new"]);
-    press(&app, cx, "ctrl-r");
+    press(&app, cx, "secondary-r");
     app.check(cx, |s, _| assert_eq!(s.history.commits.len(), 2));
     app.click(cx, "message");
     let input = cx.update(|cx| {
@@ -114,7 +114,7 @@ fn quick_open_guards_composition_and_branch_switch_keeps_drafts(cx: &mut TestApp
             i.replace_and_mark_text_in_range(None, "ci", Some(2..2), w, cx)
         })
     });
-    press(&app, cx, "ctrl-p");
+    press(&app, cx, "secondary-p");
     app.frame(cx, |w, cx| {
         assert!(w.try_find("picker-input").is_none());
         input.update(cx, |i, cx| i.replace_text_in_range(None, "词", w, cx));

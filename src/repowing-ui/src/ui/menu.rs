@@ -50,10 +50,12 @@ impl PopupMenuItem {
         self.checked = Some(checked);
         self
     }
+    #[cfg(not(target_os = "macos"))]
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
         self
     }
+    #[cfg(not(target_os = "macos"))]
     pub fn shortcut(mut self, text: String) -> Self {
         self.shortcut = Some(text.into());
         self

@@ -130,8 +130,15 @@ pub(super) fn rebase(
         "rebase.abbreviateCommands=false",
         "-c",
         "core.commentChar=#",
+        // Apple Git 2.37 does not accept --no-update-refs. Override this
+        // invocation's config on newer Git without editing the user's config.
+        #[cfg(target_os = "macos")]
+        "-c",
+        #[cfg(target_os = "macos")]
+        "rebase.updateRefs=false",
         "rebase",
         "--no-autostash",
+        #[cfg(not(target_os = "macos"))]
         "--no-update-refs",
         "--no-autosquash",
     ]);

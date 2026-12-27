@@ -1,4 +1,4 @@
-#![cfg(windows)]
+#![cfg(any(windows, target_os = "macos"))]
 
 use base64::engine::general_purpose::STANDARD;
 
@@ -192,7 +192,17 @@ impl Drop for SavedCredential {
 }
 
 #[test]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "requires Keychain authorization for two separate executables"
+)]
 fn executable_askpass_authenticates_real_http_push_fetch_and_rejects_bad_or_removed_credentials() {
+    let executable = std::env::var_os("REPOWING_TEST_ASKPASS")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_repowing-desktop").into());
+    check_http(executable);
+}
+
+pub fn check_http(executable: std::ffi::OsString) {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path();
     let bare = root.join("repo.git");
@@ -228,8 +238,6 @@ fn executable_askpass_authenticates_real_http_push_fetch_and_rejects_bad_or_remo
             &serde_json::json!({ "username": username, "password": password }).to_string(),
         )
         .unwrap();
-    let executable = std::env::var_os("REPOWING_TEST_ASKPASS")
-        .unwrap_or_else(|| env!("CARGO_BIN_EXE_repowing-desktop").into());
     let request = |args: &[&str]| {
         Command::new("git")
             .arg("-C")

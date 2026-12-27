@@ -6883,6 +6883,7 @@ name = "repowing-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "cc",
  "flate2",
  "gtk",
  "keyring",
@@ -6910,6 +6911,7 @@ name = "repowing-terminal"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "libc",
  "portable-pty",
  "repowing-core",
  "serde",
@@ -6925,6 +6927,7 @@ dependencies = [
  "async-channel",
  "av1oxide",
  "base64 0.22.1",
+ "cc",
  "dirs 6.0.0",
  "embed-resource",
  "gpui-kit",

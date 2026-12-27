@@ -283,7 +283,7 @@ impl Workbench {
             row = row
                 .child(
                     div()
-                        .font_family("Consolas")
+                        .font_family(crate::theme::MONO_FONT)
                         .text_color(cx.theme().muted_foreground)
                         .child(commit.hash[..8].to_owned()),
                 )

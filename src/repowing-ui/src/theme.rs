@@ -5,6 +5,15 @@ use gpui_kit::{
     rgb, rgba,
 };
 
+#[cfg(target_os = "macos")]
+pub const UI_FONT: &str = ".SystemUIFont";
+#[cfg(not(target_os = "macos"))]
+pub const UI_FONT: &str = "Microsoft YaHei UI";
+#[cfg(target_os = "macos")]
+pub const MONO_FONT: &str = "Menlo";
+#[cfg(not(target_os = "macos"))]
+pub const MONO_FONT: &str = "Consolas";
+
 // The settings previews and the workbench use the same surface colors.
 pub struct Palette {
     pub background: Hsla,
@@ -34,8 +43,8 @@ pub fn apply(mode: ThemeMode, font_px: u8, window: &mut Window, cx: &mut App) {
     let palette = palette(!mode.is_dark());
     let color = |dark, light| rgb(if mode.is_dark() { dark } else { light }).into();
     Theme::update(cx, |theme| {
-        theme.font_family = "Microsoft YaHei UI".into();
-        theme.mono_font_family = "Consolas".into();
+        theme.font_family = UI_FONT.into();
+        theme.mono_font_family = MONO_FONT.into();
         // Kit controls use a 16 px rem at the default 13 px workbench size.
         theme.font_size = gpui_kit::px(f32::from(font_px) + 3.);
         theme.mono_font_size = gpui_kit::px(f32::from(font_px));

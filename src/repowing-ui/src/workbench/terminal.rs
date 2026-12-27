@@ -8,7 +8,7 @@ use connection::{Connection, Request};
 use gpui_kit::base::ElementExt as _;
 use repowing_terminal::TerminalEvent;
 pub(super) use tabs::Panels;
-#[cfg(test)]
+#[cfg(all(test, windows))]
 pub(super) use tabs::Snapshot;
 
 const INPUT_HEIGHT: Pixels = px(30.);
@@ -269,7 +269,7 @@ impl Render for Console {
         let (line, column) = screen::metrics(cx);
         let status = match phase {
             Phase::Starting => "正在启动…",
-            Phase::Ready => "PowerShell",
+            Phase::Ready => repowing_terminal::shell_name(),
             Phase::Running => "运行中",
             Phase::Ended => "已退出",
         };
@@ -304,7 +304,11 @@ impl Render for Console {
                                 .ghost()
                                 .xsmall()
                                 .label("复制选区")
-                                .tooltip("复制选中的输出 (Ctrl+C)")
+                                .tooltip(if cfg!(target_os = "macos") {
+                                    "复制选中的输出 (⌘C)"
+                                } else {
+                                    "复制选中的输出 (Ctrl+C)"
+                                })
                                 .on_click(cx.listener(|s, _, _, cx| s.copy_selection(cx))),
                         )
                     })
@@ -349,7 +353,7 @@ impl Render for Console {
                     .min_h_0()
                     .w_full()
                     .overflow_hidden()
-                    .font_family("Consolas")
+                    .font_family(crate::theme::MONO_FONT)
                     .text_size(cx.theme().mono_font_size)
                     .line_height(px(line))
                     .on_scroll(cx.listener(move |s, event: &ScrollEvent, _, cx| {

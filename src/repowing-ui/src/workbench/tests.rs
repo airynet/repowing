@@ -6,6 +6,8 @@ mod commit_search;
 mod file_history;
 mod files;
 mod line_history;
+#[cfg(target_os = "macos")]
+mod macos;
 mod merge;
 mod navigation;
 mod quick_open;
@@ -292,7 +294,7 @@ impl Session {
     }
 
     fn refresh(&self, cx: &mut TestAppContext) {
-        self.frame(cx, |w, cx| w.press("ctrl-r", cx));
+        self.frame(cx, |w, cx| w.press("secondary-r", cx));
     }
 
     fn act(
@@ -343,11 +345,16 @@ fn initialize_switch_keep_drafts_and_guard_exit(cx: &mut TestAppContext) {
     fs::create_dir(&second).unwrap();
     git(&second, &["init", "-b", "main"]);
     let app = Session::new(cx, &tmp.path().join("config"), None);
-    app.click(cx, "file-menu");
-    app.frame(cx, |w, cx| {
-        assert!(w.find("popup-menu").visible());
-        w.press("escape", cx);
-    });
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.click(cx, "file-menu");
+        app.frame(cx, |w, cx| {
+            assert!(w.find("popup-menu").visible());
+            w.press("escape", cx);
+        });
+    }
+    #[cfg(target_os = "macos")]
+    app.frame(cx, |w, _| assert!(w.try_find("file-menu").is_none()));
     app.click(cx, "initialize");
     app.click(cx, "browse");
     assert!(cx.did_prompt_for_paths());
@@ -569,7 +576,7 @@ impl Session {
     fn input(&self, cx: &mut TestAppContext, id: &'static str, value: &str) {
         self.frame(cx, |w, cx| {
             w.click(id, cx);
-            w.press("ctrl-a", cx);
+            w.press("secondary-a", cx);
             w.input(value, cx);
         });
     }
@@ -1226,10 +1233,21 @@ fn stash_rows_follow_changes_and_remain_accessible_on_a_clean_worktree(cx: &mut 
     app.click(cx, "section/stashes");
     app.frame(cx, |w, _| assert!(w.find(("stash", 0usize)).visible()));
     git(&dir, &["stash", "drop"]);
-    app.click(cx, "repo-menu");
-    app.frame(cx, |w, cx| {
-        w.press("down", cx);
-        w.press("enter", cx);
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.click(cx, "repo-menu");
+        app.frame(cx, |w, cx| {
+            w.press("down", cx);
+            w.press("enter", cx);
+        });
+    }
+    #[cfg(target_os = "macos")]
+    app.act(cx, |s, w, cx| {
+        s.menu_command(
+            crate::workbench::macos::Command::Key(crate::shortcuts::Shortcut::Refresh),
+            w,
+            cx,
+        )
     });
     app.frame(cx, |w, _| assert!(w.try_find("section/stashes").is_none()));
 }
@@ -2225,7 +2243,7 @@ fn remotes_edit_separate_urls_pin_target_and_guard_removal(cx: &mut TestAppConte
     app.input(cx, "remote-name", "mirror");
     app.frame(cx, |w, cx| {
         w.click("remote-push", cx);
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         w.press("backspace", cx);
     });
     app.click(cx, "ok");

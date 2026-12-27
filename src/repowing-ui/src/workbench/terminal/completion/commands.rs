@@ -1,4 +1,4 @@
-// Localized command names and descriptions used by the native PowerShell input.
+// Shared tool options and shell-specific builtins.
 pub(super) fn definitions(context: &str) -> &'static [(&'static str, &'static str)] {
     match context {
         "git" => &[
@@ -30,6 +30,29 @@ pub(super) fn definitions(context: &str) -> &'static [(&'static str, &'static st
             ("config", "查看或修改 Git 配置"),
             ("help", "查看命令帮助"),
         ],
+        #[cfg(target_os = "macos")]
+        "" => &[
+            ("git", "Git 版本管理"),
+            ("npm", "Node.js 包与脚本"),
+            ("dotnet", ".NET 构建和运行"),
+            ("cd", "切换目录"),
+            ("ls", "列出目录"),
+            ("cat", "读取文件"),
+            ("pwd", "当前目录"),
+            ("open", "用默认应用打开"),
+            ("find", "查找文件"),
+            ("grep", "搜索文本"),
+            ("clear", "清空显示"),
+            ("man", "显示手册"),
+            ("which", "定位命令"),
+        ],
+        #[cfg(target_os = "macos")]
+        "ls" => &[
+            ("-l", "详细信息"),
+            ("-a", "包含隐藏项"),
+            ("-h", "易读的大小"),
+        ],
+        #[cfg(not(target_os = "macos"))]
         "" => &[
             ("git", "Git 版本管理"),
             ("npm", "Node.js 包与脚本"),
@@ -242,11 +265,13 @@ pub(super) fn definitions(context: &str) -> &'static [(&'static str, &'static st
         "git worktree list" => &[("--porcelain", "机器可读格式")],
         "git worktree remove" => &[("--force", "允许移除有更改的工作树")],
         "git worktree prune" => &[("--dry-run", "预览失效工作树记录")],
+        #[cfg(not(target_os = "macos"))]
         "set-location" => &[
             ("-LiteralPath", "字面文件路径"),
             ("-Path", "文件路径或模式"),
             ("-PassThru", "返回新的目录位置"),
         ],
+        #[cfg(not(target_os = "macos"))]
         "get-childitem" => &[
             ("-LiteralPath", "字面文件路径"),
             ("-Path", "文件路径或模式"),
@@ -256,6 +281,7 @@ pub(super) fn definitions(context: &str) -> &'static [(&'static str, &'static st
             ("-File", "仅文件"),
             ("-Directory", "仅目录"),
         ],
+        #[cfg(not(target_os = "macos"))]
         "get-content" => &[
             ("-LiteralPath", "字面文件路径"),
             ("-Path", "文件路径或模式"),
@@ -265,12 +291,14 @@ pub(super) fn definitions(context: &str) -> &'static [(&'static str, &'static st
             ("-Wait", "等待新增内容"),
             ("-Encoding", "指定文本编码"),
         ],
+        #[cfg(not(target_os = "macos"))]
         "test-path" => &[
             ("-LiteralPath", "字面文件路径"),
             ("-Path", "文件路径或模式"),
             ("-PathType", "指定 Container 或 Leaf"),
             ("-IsValid", "仅检查路径语法"),
         ],
+        #[cfg(not(target_os = "macos"))]
         "select-string" => &[
             ("-LiteralPath", "字面文件路径"),
             ("-Path", "文件路径或模式"),

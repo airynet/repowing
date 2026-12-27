@@ -136,7 +136,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let Some(repo) = &self.repo else { return };
-        if self.busy.is_some() {
+        if self.busy.is_some() || !repowing_terminal::shell_available() {
             return;
         }
         let path = repo.path.clone();
@@ -292,17 +292,25 @@ impl Workbench {
                                     }))
                             }),
                     )
-                    .when(self.repo.is_some(), |d| {
-                        d.child(
-                            ui::button("new-terminal")
-                                .ghost()
-                                .xsmall()
-                                .icon(Icon::new(IconName::Plus))
-                                .tooltip("新建 PowerShell 命令行")
-                                .disabled(self.busy.is_some())
-                                .on_click(cx.listener(|s, _, w, cx| s.open_terminal(true, w, cx))),
-                        )
-                    })
+                    .when(
+                        self.repo.is_some() && repowing_terminal::shell_available(),
+                        |d| {
+                            d.child(
+                                ui::button("new-terminal")
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(Icon::new(IconName::Plus))
+                                    .tooltip(format!(
+                                        "新建 {} 命令行",
+                                        repowing_terminal::shell_name()
+                                    ))
+                                    .disabled(self.busy.is_some())
+                                    .on_click(
+                                        cx.listener(|s, _, w, cx| s.open_terminal(true, w, cx)),
+                                    ),
+                            )
+                        },
+                    )
                     .when(logs, |d| {
                         d.child(
                             ui::button("logs-bottom")
@@ -344,7 +352,7 @@ impl Workbench {
                     .overflow_y_scroll()
                     .px_3()
                     .pb_2()
-                    .font_family("Consolas")
+                    .font_family(crate::theme::MONO_FONT)
                     .text_size(cx.theme().mono_font_size - px(1.))
                     .text_color(cx.theme().muted_foreground)
                     .child(self.output.trim_end().to_owned())

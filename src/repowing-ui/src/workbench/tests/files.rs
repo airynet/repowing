@@ -106,7 +106,7 @@ fn reload_keeps_directory_rows_and_edits_made_during_the_read(cx: &mut TestAppCo
         w.render_frame(cx);
         assert!(app.view.read(cx).view_load.is_some());
         assert!(w.find("file-editor").visible());
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         w.input("during reload", cx);
     });
     app.check(cx, |s, cx| {
@@ -220,7 +220,7 @@ fn editor_preserves_bom_crlf_and_rejects_external_overwrite(cx: &mut TestAppCont
     });
     app.input(cx, "file-editor", "新的\n文件\n");
     app.check(cx, |s, _| assert_eq!(s.tabs.unsaved(), ["base.txt"]));
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     app.check(cx, |s, _| assert!(s.tabs.unsaved().is_empty()));
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
@@ -228,7 +228,7 @@ fn editor_preserves_bom_crlf_and_rejects_external_overwrite(cx: &mut TestAppCont
     );
     app.input(cx, "file-editor", "other");
     fs::write(&file, "external\n").unwrap();
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     cx.update(|cx| {
         let s = app.view.read(cx);
         assert!(s.failed && s.status.contains("磁盘内容"));
@@ -295,7 +295,7 @@ fn editor_tabs_guard_commit_scope_close_switch_and_exit(cx: &mut TestAppContext)
         s.switch(Some(next.to_string_lossy().into_owned()), w, cx)
     });
     app.answer(cx, "取消");
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     assert_eq!(
         fs::read_to_string(dir.join("base.txt")).unwrap(),
         "my draft"
@@ -415,7 +415,7 @@ fn explorer_rejects_symlink_and_can_compare_saved_changes(cx: &mut TestAppContex
     let file_index = index(cx, "base.txt");
     app.click(cx, ("directory-item", file_index));
     app.input(cx, "file-editor", "local");
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     app.check(cx, |s, _| {
         assert!(s.directory.displayed().contains(&("base.txt", "M")))
     });
@@ -444,7 +444,7 @@ fn directory_rename_keeps_child_tabs_and_blocks_dirty_edits_or_collisions(cx: &m
     app.input(cx, "file-editor", "unsaved");
     app.act(cx, |s, w, cx| s.rename_entry("src".into(), true, w, cx));
     cx.update(|cx| assert!(app.view.read(cx).status.contains("请先保存")));
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     app.act(cx, |s, w, cx| s.rename_entry("src".into(), true, w, cx));
     app.input(cx, "entry-name", "taken");
     app.click(cx, "ok");
@@ -496,7 +496,7 @@ fn explorer_recycle_rechecks_disk_type_and_nested_repository_after_prompt(cx: &m
             s.recycle_entry(file.into(), directory, w, cx)
         });
         let (title, detail) = app.decision(cx).unwrap();
-        assert!(title.contains("回收站") && detail.contains(file));
+        assert!(title.contains(repowing_core::git::TRASH) && detail.contains(file));
     };
     confirm(cx, false);
     fs::write(&target, "external changes").unwrap();
@@ -645,7 +645,7 @@ fn markdown_uses_current_draft_and_keeps_source_state(cx: &mut TestAppContext) {
     app.act(cx, |s, w, cx| s.open_file("example.mdx".into(), w, cx));
     app.frame(cx, |w, _| assert!(w.try_find("markdown-preview").is_none()));
     app.click(cx, ("file-tab", 0usize));
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     assert_eq!(fs::read_to_string(&file).unwrap(), draft);
     app.click(cx, "toggle-markdown");
     app.refresh(cx);
@@ -839,7 +839,7 @@ fn open_with_remembers_only_successful_choices_and_guards_dirty_tabs(cx: &mut Te
         assert_eq!(s.tabs.unsaved(), ["note.MD"]);
         assert_eq!(s.prefs.open_defaults.get("md"), Some(&OpenMethod::Editor));
     });
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     app.act(cx, |s, w, cx| {
         s.open_with(s.tabs.current().unwrap().path.clone(), w, cx)
     });
@@ -960,7 +960,15 @@ fn open_with_folders_and_extensionless_files_are_one_time_only(cx: &mut TestAppC
     fs::write(dir.join("LICENSE"), "hello").unwrap();
     let app = Session::new(cx, &tmp.path().join("config"), Some(&dir));
     for (name, label, scope) in [
-        ("src.test", "文件管理器", "文件夹仅本次生效"),
+        (
+            "src.test",
+            if cfg!(target_os = "macos") {
+                "Finder"
+            } else {
+                "文件管理器"
+            },
+            "文件夹仅本次生效",
+        ),
         ("LICENSE", "编辑器", "无后缀文件仅本次生效"),
     ] {
         app.act(cx, |s, w, cx| s.open_with(name.into(), w, cx));
@@ -996,13 +1004,16 @@ fn custom_application_cancel_and_invalid_program_leave_defaults_intact(cx: &mut 
     app.click(cx, "choose-application");
     cx.simulate_path_prompt_response(|_| Some(vec![dir.join("missing.exe")]));
     cx.run_until_parked();
-    app.frame(cx, |w, _| {
-        let custom = w.find(("open-choice", 3usize));
-        assert_eq!(custom.label(), Some("missing.exe"));
-        assert_eq!(custom.checked(), Some(true));
-        assert!(w.try_find("open-failed").is_none());
-    });
-    app.click(cx, "remember-open");
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.frame(cx, |w, _| {
+            let custom = w.find(("open-choice", 3usize));
+            assert_eq!(custom.label(), Some("missing.exe"));
+            assert_eq!(custom.checked(), Some(true));
+            assert!(w.try_find("open-failed").is_none());
+        });
+        app.click(cx, "remember-open");
+    }
     app.frame(cx, |w, _| assert!(w.find("open-failed").visible()));
     app.check(cx, |s, _| assert!(s.prefs.open_defaults.is_empty()));
 }
@@ -1440,7 +1451,7 @@ fn svg_previews_the_draft_and_only_remembers_success(cx: &mut TestAppContext) {
     );
     assert_eq!(fs::read_to_string(&file).unwrap(), "incomplete");
     app.click(cx, "toggle-markdown");
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     app.click(cx, ("close-tab", 0usize));
     app.act(cx, |s, w, cx| s.open_entry("icon.SVG".into(), w, cx));
     app.frame(cx, |w, _| assert!(w.find("image-preview").visible()));
@@ -1506,7 +1517,7 @@ fn same_path_blame_and_diffs_keep_separate_state_and_reload_after_save(cx: &mut 
         assert!(s.tabs.review().unwrap().data.content.contains("+local"));
     });
     app.act(cx, |s, w, cx| s.open_entry(path.into(), w, cx));
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     app.click(cx, ("file-tab", 2usize));
     app.check(cx, |s, _| {
         assert!(s.tabs.review().unwrap().data.content.contains("+new draft"))
@@ -1584,7 +1595,7 @@ fn editor_keeps_independent_replace_sessions_across_tabs_and_saves_mixed_endings
             w.click("file-editor", cx);
             w.press(
                 if cfg!(target_os = "macos") {
-                    "cmd-shift-f"
+                    "cmd-alt-f"
                 } else {
                     "ctrl-h"
                 },
@@ -1617,7 +1628,7 @@ fn editor_keeps_independent_replace_sessions_across_tabs_and_saves_mixed_endings
         });
         app.click(cx, "replace-all");
         app.check(cx, |s, _| assert_eq!(s.tabs.unsaved(), [name]));
-        app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+        app.frame(cx, |w, cx| w.press("secondary-s", cx));
         app.check(cx, |s, _| assert!(s.tabs.unsaved().is_empty()));
         assert_eq!(fs::read(dir.join(name)).unwrap(), saved.as_bytes());
         assert_eq!(git(&dir, &["ls-files", "--stage"]), index);
@@ -1635,18 +1646,25 @@ fn editor_inserts_at_the_end_of_a_crlf_line_in_a_mixed_file(cx: &mut TestAppCont
     app.act(cx, |s, w, cx| s.open_file("base.txt".into(), w, cx));
     app.frame(cx, |w, cx| {
         w.click("file-editor", cx);
-        w.press("ctrl-home", cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-up"
+            } else {
+                "ctrl-home"
+            },
+            cx,
+        );
         w.press("end", cx);
         w.input("!", cx);
     });
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     assert_eq!(
         fs::read_to_string(dir.join("base.txt")).unwrap(),
         original.replace("😀", "😀!")
     );
-    app.frame(cx, |w, cx| w.press("ctrl-z", cx));
+    app.frame(cx, |w, cx| w.press("secondary-z", cx));
     app.check(cx, |s, _| assert_eq!(s.tabs.unsaved(), ["base.txt"]));
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     assert_eq!(fs::read_to_string(dir.join("base.txt")).unwrap(), original);
 }
 
@@ -1661,14 +1679,14 @@ fn editor_ignores_input_while_busy_without_losing_comparison_undo(cx: &mut TestA
     app.frame(cx, |w, _| assert!(w.find("file-editor").visible()));
     app.frame(cx, |w, cx| {
         w.click("file-editor", cx);
-        w.press("ctrl-a", cx);
+        w.press("secondary-a", cx);
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("draft".into()));
-        w.press("ctrl-v", cx);
+        w.press("secondary-v", cx);
     });
     app.click(cx, ("close-tab", 0usize));
     assert!(app.decision(cx).is_some());
     app.input(cx, "file-editor", "busy");
-    app.frame(cx, |w, cx| w.press("ctrl-z", cx));
+    app.frame(cx, |w, cx| w.press("secondary-z", cx));
     app.check(cx, |s, cx| {
         assert!(s.busy.is_some());
         assert_eq!(s.tabs.current().unwrap().text(cx).as_str(), "draft");
@@ -1677,7 +1695,7 @@ fn editor_ignores_input_while_busy_without_losing_comparison_undo(cx: &mut TestA
     app.frame(cx, |w, cx| {
         assert!(w.find("reference-editor").visible());
         w.click("file-editor", cx);
-        w.press("ctrl-z", cx);
+        w.press("secondary-z", cx);
     });
     app.check(cx, |s, cx| {
         assert_eq!(s.tabs.current().unwrap().text(cx).as_str(), "working\n");
@@ -1701,7 +1719,7 @@ fn editor_replace_is_per_tab_undoable_and_unavailable_in_hex(cx: &mut TestAppCon
     fs::write(dir.join("binary.dat"), b"\0ABC").unwrap();
     let app = Session::new(cx, &tmp.path().join("config"), Some(&dir));
     let shortcut = if cfg!(target_os = "macos") {
-        "cmd-shift-f"
+        "cmd-alt-f"
     } else {
         "ctrl-h"
     };
@@ -1731,7 +1749,7 @@ fn editor_replace_is_per_tab_undoable_and_unavailable_in_hex(cx: &mut TestAppCon
             if cfg!(target_os = "macos") {
                 "cmd-z"
             } else {
-                "ctrl-z"
+                "secondary-z"
             },
             cx,
         );
@@ -1885,7 +1903,7 @@ fn diagnostics_navigate_past_doctype_and_recheck_yaml_tabs_on_save(cx: &mut Test
             assert!(tab.editor(cx).diagnostic_popover().is_none());
         });
         app.frame(cx, |w, _| assert!(w.find("syntax-ok").visible()));
-        app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+        app.frame(cx, |w, cx| w.press("secondary-s", cx));
         assert_eq!(fs::read_to_string(dir.join(file)).unwrap(), on_disk(&fixed));
     }
     app.check(cx, |s, _| assert!(s.tabs.unsaved().is_empty()));
@@ -1932,7 +1950,7 @@ fn diagnostics_debounce_edits_allow_saving_errors_and_recheck_undo(cx: &mut Test
             draft.len()..draft.len()
         )
     });
-    app.frame(cx, |w, cx| w.press("ctrl-s", cx));
+    app.frame(cx, |w, cx| w.press("secondary-s", cx));
     assert_eq!(fs::read_to_string(path).unwrap(), "\u{feff}[1,\r\n2");
     app.check(cx, |s, _| assert!(s.tabs.unsaved().is_empty()));
     app.input(cx, "file-editor", "[1,2]");
@@ -1943,7 +1961,7 @@ fn diagnostics_debounce_edits_allow_saving_errors_and_recheck_undo(cx: &mut Test
             if cfg!(target_os = "macos") {
                 "cmd-z"
             } else {
-                "ctrl-z"
+                "secondary-z"
             },
             cx,
         );
@@ -2014,7 +2032,15 @@ fn open_defaults_batch_without_repository_and_apply_on_restart(cx: &mut TestAppC
     app.input(cx, "format-search", "PNG");
     app.click(cx, "custom-default");
     assert!(cx.did_prompt_for_paths());
+    #[cfg(not(target_os = "macos"))]
     let application = tmp.path().join("Open Image.exe");
+    #[cfg(target_os = "macos")]
+    let application = {
+        let path = tmp.path().join("Open Image.app");
+        fs::create_dir_all(path.join("Contents")).unwrap();
+        fs::write(path.join("Contents/Info.plist"), "<plist/>").unwrap();
+        path
+    };
     cx.simulate_path_prompt_response(|_| Some(vec![application.clone()]));
     cx.run_until_parked();
     app.input(cx, "format-search", "no-such-format");
@@ -2132,12 +2158,19 @@ fn open_defaults_keyboard_menu_search_and_format_navigation(cx: &mut TestAppCont
     let tmp = tempfile::tempdir().unwrap();
     let config = tmp.path().join("config");
     let app = Session::new(cx, &config, None);
-    app.click(cx, "file-menu");
-    app.frame(cx, |w, cx| {
-        for _ in 0..4 {
-            w.press("down", cx);
-        }
-        w.press("enter", cx);
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.click(cx, "file-menu");
+        app.frame(cx, |w, cx| {
+            for _ in 0..4 {
+                w.press("down", cx);
+            }
+            w.press("enter", cx);
+        });
+    }
+    #[cfg(target_os = "macos")]
+    app.act(cx, |s, w, cx| {
+        s.menu_command(crate::workbench::macos::Command::Settings, w, cx)
     });
     app.click(cx, "settings-defaults");
     app.input(cx, "format-search", "源码与脚本");
@@ -2392,7 +2425,7 @@ fn explorer_escape_stays_in_the_focused_search_or_tree_while_diff_find_is_open(
     let app = Session::new(cx, &tmp.path().join("config"), Some(&dir));
     app.click(cx, "show-files");
     app.act(cx, |s, w, cx| s.compare_file("base.txt".into(), w, cx));
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     app.input(cx, "diff-query", "changed");
     search(&app, cx, "base");
     app.frame(cx, |w, cx| {
@@ -2426,7 +2459,7 @@ fn explorer_multiselect_copies_visible_paths_in_tree_order_without_opening_files
     cx: &mut TestAppContext,
 ) {
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().join("目录 测试");
+    let dir = tmp.path().canonicalize().unwrap().join("目录 测试");
     fixture(&dir);
     fs::create_dir(dir.join("empty")).unwrap();
     fs::create_dir(dir.join("src")).unwrap();
@@ -2543,7 +2576,7 @@ fn check_folder_menu(app: &Session, cx: &mut TestAppContext, row: &'static str, 
 #[gpui_kit::test]
 fn repository_roots_fold_separately_and_only_act_on_their_own_group(cx: &mut TestAppContext) {
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().join("项目 A");
+    let dir = tmp.path().canonicalize().unwrap().join("项目 A");
     fixture(&dir);
     let app = Session::new(cx, &tmp.path().join("config"), Some(&dir));
     let staged = "changes/1/.";
@@ -2780,7 +2813,7 @@ fn change_menu_copies_and_ignores_one_selection_without_touching_other_files(
     cx: &mut TestAppContext,
 ) {
     let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().join("有 空格");
+    let dir = tmp.path().canonicalize().unwrap().join("有 空格");
     fixture(&dir);
     fs::write(dir.join(".gitignore"), "# existing\r\n/base.txt\r\n").unwrap();
     fs::write(dir.join("keep.txt"), "keep\n").unwrap();
@@ -3053,7 +3086,7 @@ fn change_keys_select_the_whole_group_but_extend_only_visible_files(cx: &mut Tes
     let all = if cfg!(target_os = "macos") {
         "cmd-a"
     } else {
-        "ctrl-a"
+        "secondary-a"
     };
     let press = |cx: &mut TestAppContext, key: &str| app.frame(cx, |w, cx| w.press(key, cx));
     let count = |cx: &mut TestAppContext, n| {

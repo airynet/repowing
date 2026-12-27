@@ -132,7 +132,7 @@ impl Workbench {
             .child(
                 div()
                     .text_color(cx.theme().muted_foreground)
-                    .font_family("Consolas")
+                    .font_family(crate::theme::MONO_FONT)
                     .child(head.hash.chars().take(10).collect::<String>()),
             )
             .child(

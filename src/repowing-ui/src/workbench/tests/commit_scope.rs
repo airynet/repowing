@@ -49,7 +49,7 @@ fn submit(app: &Session, cx: &mut TestAppContext) {
             if cfg!(target_os = "macos") {
                 "cmd-enter"
             } else {
-                "ctrl-enter"
+                "secondary-enter"
             },
             cx,
         );
@@ -274,17 +274,35 @@ fn commit_scope_ime_blur_and_escape_preserve_selected_text_and_undo(cx: &mut Tes
                 input.update(cx, |v, cx| v.focus(w, cx));
             });
         }
-        app.frame(cx, |w, cx| w.press("ctrl-z", cx));
+        app.frame(cx, |w, cx| w.press("secondary-z", cx));
         cx.update(|cx| assert_eq!(input.read(cx).value().as_str(), before));
-        app.frame(cx, |w, cx| w.press("ctrl-z", cx));
+        app.frame(cx, |w, cx| w.press("secondary-z", cx));
         cx.update(|cx| {
             assert_eq!(
                 input.read(cx).value().as_str(),
                 if amend { "start" } else { "" }
             )
         });
-        app.frame(cx, |w, cx| w.press("ctrl-y", cx));
-        app.frame(cx, |w, cx| w.press("ctrl-y", cx));
+        app.frame(cx, |w, cx| {
+            w.press(
+                if cfg!(target_os = "macos") {
+                    "cmd-shift-z"
+                } else {
+                    "ctrl-y"
+                },
+                cx,
+            )
+        });
+        app.frame(cx, |w, cx| {
+            w.press(
+                if cfg!(target_os = "macos") {
+                    "cmd-shift-z"
+                } else {
+                    "ctrl-y"
+                },
+                cx,
+            )
+        });
         submit(&app, cx);
         let (_, detail) = app.decision(cx).unwrap();
         assert!(detail.ends_with("修复😀中文尾"));
@@ -363,7 +381,7 @@ fn commit_scope_cancel_restores_editable_message_with_undo_and_redo(cx: &mut Tes
                 if cfg!(target_os = "macos") {
                     "cmd-z"
                 } else {
-                    "ctrl-z"
+                    "secondary-z"
                 },
                 cx,
             )
@@ -374,7 +392,11 @@ fn commit_scope_cancel_restores_editable_message_with_undo_and_redo(cx: &mut Tes
                 if cfg!(target_os = "macos") {
                     "cmd-shift-z"
                 } else {
-                    "ctrl-y"
+                    if cfg!(target_os = "macos") {
+                        "cmd-shift-z"
+                    } else {
+                        "ctrl-y"
+                    }
                 },
                 cx,
             )
@@ -438,7 +460,7 @@ fn commit_scope_shortcut_respects_editor_search_dialog_and_staged_only(cx: &mut 
     submit(&app, cx);
     assert!(app.decision(cx).is_none());
     app.act(cx, |s, w, cx| s.compare_file("base.txt".into(), w, cx));
-    app.frame(cx, |w, cx| w.press("ctrl-f", cx));
+    app.frame(cx, |w, cx| w.press("secondary-f", cx));
     submit(&app, cx);
     assert!(app.decision(cx).is_none());
     app.click(cx, "edit-template");

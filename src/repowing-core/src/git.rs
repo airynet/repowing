@@ -50,9 +50,48 @@ fn git_command_with_pathspecs(path: Option<&Path>, literal: bool) -> Command {
     command_for_git(&crate::settings::current().git_path, path, literal)
 }
 
+#[cfg(target_os = "macos")]
+fn default_git() -> &'static str {
+    static PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        // Finder often supplies only the system PATH. Avoid Apple's installer
+        // shim when the command line tools have not been installed.
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let mut candidates = std::env::split_paths(&path)
+            .filter(|base| base.is_absolute())
+            .map(|base| base.join("git"))
+            .chain(
+                [
+                    "/opt/homebrew/bin/git",
+                    "/usr/local/bin/git",
+                    "/usr/bin/git",
+                ]
+                .map(PathBuf::from),
+            );
+        candidates
+            .find(|file| {
+                crate::settings::is_executable(file)
+                    && (file != Path::new("/usr/bin/git")
+                        || Command::new("/usr/bin/xcode-select")
+                            .arg("-p")
+                            .output()
+                            .is_ok_and(|o| o.status.success()))
+            })
+            .map(|file| display_path(&file))
+            .unwrap_or_default()
+    })
+}
+
 fn command_for_git(executable: &str, path: Option<&Path>, literal: bool) -> Command {
     let mut command = Command::new(if executable.is_empty() {
-        "git"
+        #[cfg(target_os = "macos")]
+        {
+            default_git()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            "git"
+        }
     } else {
         executable
     });
@@ -105,7 +144,11 @@ where
 {
     git_command(path).args(args).output().map_err(|error| {
         AppError::new(
-            "无法启动 Git，请检查系统 Git 安装和 PATH",
+            if cfg!(target_os = "macos") {
+                "无法启动 Git，请在终端执行 xcode-select --install 或在设置中选择 Git 可执行文件"
+            } else {
+                "无法启动 Git，请检查系统 Git 安装和 PATH"
+            },
             error.to_string(),
         )
     })
@@ -160,7 +203,7 @@ pub fn check_git_executable(value: &str) -> AppResult<String> {
     let path = Path::new(value);
     if !value.is_empty()
         && (!path.is_absolute()
-            || !path.is_file()
+            || !crate::settings::is_executable(path)
             || (cfg!(windows)
                 && !path
                     .extension()
